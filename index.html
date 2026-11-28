@@ -1,18 +1,118 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
+  <head>
     <meta charset="UTF-8" />
-    <base href="./" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACklEQVR42mP8/wQAAwAB/AX+4kMAAAAASUVORK5CYII=" />
-    <link rel="stylesheet" href="./assets/styles/ChronicaPro.css" />
-    <link rel="stylesheet" href="./assets/styles/main.css" />
-    <script src="./main.js" type="module"></script>
-    <title>Roulette App</title>
-</head>
-<body>
+    <link
+      rel="icon"
+      href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACklEQVR42mP8/wQAAwAB/AX+4kMAAAAASUVORK5CYII="
+    />
+    <link rel="stylesheet" href="/assets/styles/ChronicaPro.css" />
+    <title>Grand Felt Roulette — Canvas Casino Table</title>
+    <meta
+      name="description"
+      content="Interactive European and American Roulette table rendered on HTML5 Canvas with inside/outside bets, wheel physics, and multiplayer turn flow."
+    />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="top-bar">
+        <div class="brand-title">Grand Felt Roulette</div>
 
-    <roulette-app theme="dark"></roulette-app>
+        <div id="table-rules-summary" class="rules-summary">
+          European Single-Zero · Min $1 · Max $1,000 · Sequential Turns
+        </div>
 
-</body>
+        <div class="top-actions">
+          <button id="btn-sound" type="button" class="btn-secondary">Sound On</button>
+          <button id="btn-setup" type="button" class="btn-primary">Table Setup</button>
+        </div>
+      </header>
+
+      <main class="table-stage">
+        <div class="canvas-frame">
+          <canvas id="roulette-canvas" aria-label="Interactive Roulette Table"></canvas>
+        </div>
+      </main>
+
+      <footer class="hud-dock">
+        <section id="seats-strip" class="seats-strip" aria-label="Player Seats"></section>
+
+        <section class="controls-bar" aria-label="Betting Controls">
+          <div
+            id="chip-rack"
+            class="chip-rack"
+            role="radiogroup"
+            aria-label="Chip Denominations"
+          ></div>
+
+          <div class="feedback-line" id="feedback-line" aria-live="polite">
+            Select a chip and click any cell, line, or intersection on the felt.
+          </div>
+
+          <div class="action-buttons">
+            <button id="btn-undo" type="button" class="btn-secondary">Undo</button>
+            <button id="btn-clear" type="button" class="btn-secondary">Clear</button>
+            <button id="btn-double" type="button" class="btn-secondary">Double 2x</button>
+            <button id="btn-rebet" type="button" class="btn-secondary">Rebet</button>
+            <button id="btn-confirm" type="button" class="btn-accent">Confirm Turn</button>
+            <button id="btn-spin" type="button" class="btn-primary">Spin Wheel</button>
+          </div>
+        </section>
+      </footer>
+    </div>
+
+    <dialog id="setup-dialog" class="setup-dialog" aria-labelledby="setup-dialog-title">
+      <form method="dialog" class="setup-form" id="setup-form">
+        <div class="setup-header">
+          <h2 id="setup-dialog-title">Table Rules &amp; Players</h2>
+          <button id="btn-close-setup" type="button" class="btn-secondary">Close</button>
+        </div>
+
+        <div class="setup-grid">
+          <label class="field-group">
+            <span class="field-label">Wheel Variant</span>
+            <select id="cfg-variant" class="field-input">
+              <option value="european">European (Single-Zero · 2.70% Edge)</option>
+              <option value="american">American (Double-Zero · 5.26% Edge)</option>
+            </select>
+          </label>
+
+          <label class="field-group">
+            <span class="field-label">Turn Mode</span>
+            <select id="cfg-turn-mode" class="field-input">
+              <option value="sequential">Sequential Pass-and-Play</option>
+              <option value="simultaneous">Simultaneous Open Table</option>
+            </select>
+          </label>
+
+          <label class="field-checkbox" id="la-partage-row">
+            <input type="checkbox" id="cfg-la-partage" />
+            <span>Enable La Partage (50% refund on 0 for even-money bets)</span>
+          </label>
+
+          <div class="field-group">
+            <span class="field-label">Number of Seats</span>
+            <div class="segmented-control" id="seat-count-control">
+              <button type="button" data-count="1" class="seg-btn">1</button>
+              <button type="button" data-count="2" class="seg-btn">2</button>
+              <button type="button" data-count="3" class="seg-btn">3</button>
+              <button type="button" data-count="4" class="seg-btn">4</button>
+            </div>
+          </div>
+
+          <div id="player-config-list" class="player-config-list"></div>
+        </div>
+
+        <div class="setup-footer">
+          <button id="btn-reset-bankrolls" type="button" class="btn-secondary">
+            Reset Bankrolls ($1,000)
+          </button>
+          <button id="btn-apply-setup" type="submit" class="btn-primary">Apply Settings</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>
