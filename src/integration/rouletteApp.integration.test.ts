@@ -1,0 +1,301 @@
+// @vitest-environment happy-dom
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { mountRouletteApp, type MountedRouletteApp } from '../app';
+import { buildCanvasHotspots } from '../canvas/tableGeometry';
+
+const NOOP = () => {};
+
+function loadBodyFromIndexHtml(): string {
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  const match = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+  if (!match) {
+    throw new Error('Could not find <body> in index.html');
+  }
+  return match[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+}
+
+function getEl<T extends HTMLElement>(id: string, ctor: new () => T): T {
+  const el = document.getElementById(id);
+  if (!(el instanceof ctor)) {
+    throw new Error(`Expected #${id} to be ${ctor.name}`);
+  }
+  return el;
+}
+
+function getPlayer1SeatCard(): Element {
+  return document.querySelectorAll('#seats-strip .seat-card')[0];
+}
+
+function createStubCanvasContext(): Record<string, unknown> {
+  const gradientStub = {
+    addColorStop: NOOP,
+  };
+
+  return {
+    canvas: document.createElement('canvas'),
+    fillStyle: '#000000',
+    strokeStyle: '#000000',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    miterLimit: 10,
+    font: '12px sans-serif',
+    textAlign: 'start',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    save: NOOP,
+    restore: NOOP,
+    scale: NOOP,
+    rotate: NOOP,
+    translate: NOOP,
+    transform: NOOP,
+    setTransform: NOOP,
+    resetTransform: NOOP,
+    clearRect: NOOP,
+    fillRect: NOOP,
+    strokeRect: NOOP,
+    beginPath: NOOP,
+    closePath: NOOP,
+    moveTo: NOOP,
+    lineTo: NOOP,
+    bezierCurveTo: NOOP,
+    quadraticCurveTo: NOOP,
+    arc: NOOP,
+    arcTo: NOOP,
+    ellipse: NOOP,
+    rect: NOOP,
+    roundRect: NOOP,
+    fill: NOOP,
+    stroke: NOOP,
+    clip: NOOP,
+    setLineDash: NOOP,
+    getLineDash: () => [],
+    fillText: NOOP,
+    strokeText: NOOP,
+    measureText: (text: string) => ({ width: text.length * 7 }),
+    createLinearGradient: () => gradientStub,
+    createRadialGradient: () => gradientStub,
+    createPattern: () => ({ setTransform: NOOP }),
+    drawImage: NOOP,
+  };
+}
+
+describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
+  let mounted: MountedRouletteApp | null = null;
+  let originalGetContextDescriptor: PropertyDescriptor | undefined;
+  let originalGetBoundingClientRectDescriptor: PropertyDescriptor | undefined;
+  let nextRafId = 1;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+
+    originalGetContextDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext'
+    );
+    originalGetBoundingClientRectDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getBoundingClientRect'
+    );
+
+    const stubCtx = createStubCanvasContext();
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: (contextId: string) => (contextId === '2d' ? stubCtx : null),
+    });
+
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        right: 1400,
+        bottom: 600,
+        width: 1400,
+        height: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+
+    vi.stubGlobal('requestAnimationFrame', () => {
+      nextRafId += 1;
+      return nextRafId;
+    });
+    vi.stubGlobal('cancelAnimationFrame', NOOP);
+  });
+
+  afterEach(() => {
+    mounted?.destroy();
+    mounted = null;
+
+    if (originalGetContextDescriptor) {
+      Object.defineProperty(
+        HTMLCanvasElement.prototype,
+        'getContext',
+        originalGetContextDescriptor
+      );
+    }
+    if (originalGetBoundingClientRectDescriptor) {
+      Object.defineProperty(
+        HTMLCanvasElement.prototype,
+        'getBoundingClientRect',
+        originalGetBoundingClientRectDescriptor
+      );
+    }
+
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  it('mounts HUD controls, seats, and chip rack from index.html', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+
+    const chips = document.querySelectorAll('#chip-rack .chip-btn');
+    expect(chips).toHaveLength(5);
+    expect(Array.from(chips).map((c) => c.textContent?.trim())).toEqual([
+      '$1',
+      '$5',
+      '$25',
+      '$100',
+      '$500',
+    ]);
+
+    const seatCards = document.querySelectorAll('#seats-strip .seat-card');
+    expect(seatCards).toHaveLength(2);
+    expect(seatCards[0].textContent).toContain('Player 1');
+    expect(seatCards[0].textContent).toContain('$1,000');
+    expect(seatCards[1].textContent).toContain('House Bot');
+
+    const btnSpin = getEl('btn-spin', HTMLButtonElement);
+    const btnRebet = getEl('btn-rebet', HTMLButtonElement);
+    expect(btnSpin.disabled).toBe(true);
+    expect(btnRebet.disabled).toBe(true);
+  });
+
+  it('handles canvas inside/outside hotspot betting, Double 2x, Undo, and Clear', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const canvas = getEl('roulette-canvas', HTMLCanvasElement);
+    const hotspots = buildCanvasHotspots('european');
+    const split1417 = hotspots.find((h) => h.def.id === 'split-14-17');
+    const redBet = hotspots.find((h) => h.def.id === 'red');
+    expect(split1417).toBeDefined();
+    expect(redBet).toBeDefined();
+
+    // Select $25 chip
+    const chip25 = document.querySelector<HTMLButtonElement>('.chip-btn[data-value="25"]');
+    expect(chip25).not.toBeNull();
+    chip25!.click();
+    const updatedChip25 = document.querySelector<HTMLButtonElement>('.chip-btn[data-value="25"]');
+    expect(updatedChip25!.getAttribute('aria-pressed')).toBe('true');
+
+    // Click Split 14/17 and Red directly on Canvas coordinates
+    canvas.dispatchEvent(
+      new MouseEvent('click', { clientX: split1417!.x, clientY: split1417!.y, bubbles: true })
+    );
+    canvas.dispatchEvent(
+      new MouseEvent('click', { clientX: redBet!.x, clientY: redBet!.y, bubbles: true })
+    );
+
+    expect(getPlayer1SeatCard().textContent).toContain('$950');
+    expect(getPlayer1SeatCard().textContent).toContain('Bet $50');
+
+    // Double 2x -> $100 total wagered, $900 remaining
+    getEl('btn-double', HTMLButtonElement).click();
+    expect(getPlayer1SeatCard().textContent).toContain('$900');
+    expect(getPlayer1SeatCard().textContent).toContain('Bet $100');
+
+    // Undo -> pops last doubled $25 chip (leaving $75 total staked, $925 balance)
+    getEl('btn-undo', HTMLButtonElement).click();
+    expect(getPlayer1SeatCard().textContent).toContain('$925');
+    expect(getPlayer1SeatCard().textContent).toContain('Bet $75');
+
+    // Clear -> refunds remaining $50 back to $1,000
+    getEl('btn-clear', HTMLButtonElement).click();
+    expect(getPlayer1SeatCard().textContent).toContain('$1,000');
+    expect(getPlayer1SeatCard().textContent).toContain('Bet $0');
+  });
+
+  it('runs sequential turn handoff to House Bot, full spin lifecycle, payout, and Rebet', () => {
+    // Index 1 in European wheel sequence is pocket 32 (Red, Even, High)
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const canvas = getEl('roulette-canvas', HTMLCanvasElement);
+    const hotspots = buildCanvasHotspots('european');
+    const redBet = hotspots.find((h) => h.def.id === 'red')!;
+
+    document.querySelector<HTMLButtonElement>('.chip-btn[data-value="25"]')!.click();
+    canvas.dispatchEvent(
+      new MouseEvent('click', { clientX: redBet.x, clientY: redBet.y, bubbles: true })
+    );
+
+    // Confirm Player 1 turn -> hands over to House Bot
+    getEl('btn-confirm', HTMLButtonElement).click();
+    expect(mounted.engine.activePlayer.id).toBe('p2');
+    expect(document.querySelectorAll('#seats-strip .seat-card')[1].textContent).toContain(
+      'Active Turn'
+    );
+
+    // Bot thinks and confirms (600ms + 650ms) -> initiates wheel spin
+    vi.advanceTimersByTime(1400);
+    expect(mounted.engine.roundState).not.toBe('BETTING_OPEN');
+    expect(getEl('btn-spin', HTMLButtonElement).disabled).toBe(true);
+    expect(getEl('btn-setup', HTMLButtonElement).disabled).toBe(true);
+
+    // Advance through full spin state machine (550 + 1150 + 1750 + 1250 + 1900 = 6600ms)
+    vi.advanceTimersByTime(7000);
+
+    expect(mounted.engine.roundState).toBe('BETTING_OPEN');
+    expect(mounted.engine.history).toHaveLength(1);
+    expect(mounted.engine.history[0].pocket).toBe(32);
+
+    // Player 1 bet $25 on Red and won $50 -> balance $1,025
+    expect(getPlayer1SeatCard().textContent).toContain('$1,025');
+
+    // Rebet should now be enabled and re-place $25
+    const btnRebet = getEl('btn-rebet', HTMLButtonElement);
+    expect(btnRebet.disabled).toBe(false);
+    btnRebet.click();
+    expect(getPlayer1SeatCard().textContent).toContain('$1,000');
+    expect(getPlayer1SeatCard().textContent).toContain('Bet $25');
+  });
+
+  it('applies table setup modal changes to American simultaneous mode with 3 seats', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+
+    getEl('btn-setup', HTMLButtonElement).click();
+    const variantSelect = getEl('cfg-variant', HTMLSelectElement);
+    const modeSelect = getEl('cfg-turn-mode', HTMLSelectElement);
+    variantSelect.value = 'american';
+    variantSelect.dispatchEvent(new Event('change'));
+    modeSelect.value = 'simultaneous';
+
+    const threeSeatBtn = document.querySelector<HTMLButtonElement>(
+      '#seat-count-control .seg-btn[data-count="3"]'
+    )!;
+    threeSeatBtn.click();
+
+    const setupForm = getEl('setup-form', HTMLFormElement);
+    setupForm.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    expect(mounted.engine.config.variant).toBe('american');
+    expect(mounted.engine.config.turnMode).toBe('simultaneous');
+    expect(mounted.engine.players).toHaveLength(3);
+
+    const summary = getEl('table-rules-summary', HTMLElement).textContent;
+    expect(summary).toContain('American Double-Zero');
+    expect(summary).toContain('Simultaneous Table');
+
+    expect(document.querySelectorAll('#seats-strip .seat-card')).toHaveLength(3);
+    expect(getEl('btn-confirm', HTMLButtonElement).style.display).toBe('none');
+  });
+});

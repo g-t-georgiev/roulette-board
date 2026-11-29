@@ -1,0 +1,89 @@
+name: Deploy Multi-Branch GitHub Pages
+
+on:
+  push:
+    branches-ignore:
+      - gh-pages
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Pre-Deploy Checks
+    if: github.event_name != 'delete'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Vite+ Format Check
+        run: bun run fmt:check
+
+      - name: Vite+ Lint & Type Check
+        run: bun run lint
+
+      - name: TypeScript Compiler Check
+        run: bunx tsc --noEmit
+
+      - name: Unit & Integration Tests
+        run: bun run test
+
+  deploy:
+    name: Build All Active Branches & Deploy Pages
+    if: always() && (github.event_name == 'delete' || needs.checks.result == 'success')
+    needs: [checks]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository with full branch history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch all active remote branches
+        run: git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build multi-branch site and landing index
+        env:
+          PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
+        run: bun run build:pages
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

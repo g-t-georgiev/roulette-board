@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || './',
   server: {
     host: '0.0.0.0',
     port: 3000,
@@ -12,7 +13,15 @@ export default defineConfig({
     allowedHosts: true,
   },
   fmt: {
-    ignorePatterns: ['dist/**', 'app/**', 'assets/**', 'utils/**', 'public/**'],
+    ignorePatterns: [
+      'dist/**',
+      '_site/**',
+      '.gh-pages-worktrees/**',
+      'app/**',
+      'assets/**',
+      'utils/**',
+      'public/**',
+    ],
     singleQuote: true,
     semi: true,
     tabWidth: 2,
@@ -21,7 +30,15 @@ export default defineConfig({
     sortPackageJson: false,
   },
   lint: {
-    ignorePatterns: ['dist/**', 'app/**', 'assets/**', 'utils/**', 'public/**'],
+    ignorePatterns: [
+      'dist/**',
+      '_site/**',
+      '.gh-pages-worktrees/**',
+      'app/**',
+      'assets/**',
+      'utils/**',
+      'public/**',
+    ],
     plugins: ['typescript', 'unicorn', 'oxc'],
     categories: {
       correctness: 'error',

@@ -3,15 +3,23 @@
   "version": "1.0.0",
   "description": "Roulette board game application",
   "type": "module",
+  "packageManager": "bun@1.4.4",
   "main": "server.js",
   "scripts": {
     "dev": "vp dev --host 0.0.0.0 --port 3000",
-    "start": "node server.js",
+    "start": "bun server.js",
     "build": "vp build",
+    "build:pages": "bun run scripts/build-gh-pages.ts",
     "lint": "vp lint",
     "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
     "check": "vp check",
-    "test": "vp test run"
+    "test": "vp test run",
+    "test:unit": "vp test run src/engine/rouletteEngine.test.ts src/canvas scripts",
+    "test:golden": "vp test run src/engine/rouletteRules.golden.test.ts",
+    "test:regression": "vp test run src/engine/rouletteRegression.test.ts",
+    "test:integration": "vp test run src/integration",
+    "test:e2e": "vp test run src/e2e"
   },
   "repository": {
     "type": "git",
@@ -33,6 +41,8 @@
     "express": "^5.3.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vite-plus": "^1.8.0"
   }
