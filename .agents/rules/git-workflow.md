@@ -9,12 +9,13 @@ These are the repository's own rules. Where a skill says something else, this fi
 - Open the pull request into `dev`. Do not commit or push straight to `dev` or `main`.
 - Name branches `type/short-desc`, e.g. `feat/intermission-tune` or `fix/replay-maze`. The type is one of the commit types below; use the short forms `feat/` and `fix/`.
 - Never use an agent prefix (`claude/`, `ai/`, `codex/`, `cursor/`) or a generated name. If you were started on such a branch, create a properly named one before the first push.
-- `dev` and `main` are protected by rulesets and need a passing status check before a merge. The check name differs between projects. See the `protected-branches` skill.
+- `dev` and `main` are protected by rulesets and need the `CI result` check to pass before a merge. See the `protected-branches` skill.
 - Never delete `dev` or `main`, rewrite their history, or bypass their rules.
 
 ## Commits
 
-- Follow Conventional Commits. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. The commit-msg hook rejects anything else.
+- Follow Conventional Commits. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. The commit-msg hook rejects anything else, and CI checks the pull request title the same way.
+- `vp install` sets up the hooks in `.vite-hooks/`. Before a commit, `vp staged` formats and lints the staged files. Before a push, `vp check` covers the whole project. Never skip them with `--no-verify`.
 - On your own feature branch, commit finished, tested work without asking for confirmation first.
 - Write only the header. Add a body only when it is really needed, or when the commit combines several changes. In that case, list the other changes as Conventional Commits headers, one per line.
 
