@@ -1,18 +1,22 @@
-import { type RouletteGameEngine } from '../engine/rouletteEngine';
+import { type Player, type RouletteGameEngine } from '../engine/rouletteEngine';
 import { formatMoney } from '../format';
 import { isRecord, readStored, writeStored } from './storage';
 
 const STORAGE_KEY = 'roulette-board:match';
 
-/** A game with a goal and a limited number of spins. Everyone starts with the same balance. */
+/** A game with a limited number of spins. Everyone starts with the same balance. */
 export interface MatchRules {
   id: string;
   spins: number;
-  /** The first player with this balance wins. Bots do not count when a human plays. */
-  goal: number;
+  /**
+   * The balance to reach in a challenge. Bots do not count when a human plays. A tournament has no
+   * goal: the highest balance after the last spin wins, also when it belongs to a bot.
+   */
+  goal: number | null;
 }
 
 export const MATCHES: readonly MatchRules[] = [
+  { id: 'tournament', spins: 15, goal: null },
   { id: 'double', spins: 20, goal: 2000 },
   { id: 'climb', spins: 50, goal: 5000 },
 ];
@@ -20,6 +24,15 @@ export const MATCHES: readonly MatchRules[] = [
 export interface MatchResult {
   title: string;
   text: string;
+}
+
+function rankPlayers(players: readonly Player[]): MatchResult {
+  const ranked = players.toSorted((a, b) => b.balance - a.balance);
+  const winners = ranked.filter((p) => p.balance === ranked[0].balance);
+  return {
+    title: winners.length === 1 ? `${ranked[0].name} Wins` : 'Shared First Place',
+    text: ranked.map((p) => `${p.name} ${formatMoney(p.balance)}`).join(', '),
+  };
 }
 
 export class Match {
@@ -30,7 +43,8 @@ export class Match {
 
   public describe(): string {
     const { spins, goal } = this.rules;
-    return `Spin ${Math.min(this.spinsPlayed + 1, spins)} of ${spins}, goal ${formatMoney(goal)}`;
+    const spin = `Spin ${Math.min(this.spinsPlayed + 1, spins)} of ${spins}`;
+    return goal === null ? spin : `${spin}, goal ${formatMoney(goal)}`;
   }
 
   /** Call when the bets of a round are paid. */
@@ -47,7 +61,7 @@ export class Match {
     const rivals = humans.length > 0 ? humans : players;
     const best = rivals.reduce((a, b) => (b.balance > a.balance ? b : a));
     const count = `${this.spinsPlayed} ${this.spinsPlayed === 1 ? 'spin' : 'spins'}`;
-    if (best.balance >= goal) {
+    if (goal !== null && best.balance >= goal) {
       return {
         title: 'Goal Reached',
         text: `${best.name} has ${formatMoney(best.balance)} after ${count}.`,
@@ -58,6 +72,7 @@ export class Match {
       (p) => p.balance >= config.tableMin || bets.some((bet) => bet.playerId === p.id)
     );
     if (this.spinsPlayed < spins && canGoOn) return null;
+    if (goal === null) return rankPlayers(players);
     return {
       title: 'Goal Not Reached',
       text: `${best.name} has ${formatMoney(best.balance)} of ${formatMoney(goal)} after ${count}.`,

@@ -56,7 +56,7 @@ export interface RendererSnapshot {
   lastSettlement: RoundSettlementSummary | null;
   history: readonly RoundHistoryEntry[];
   announcement: string;
-  /** The spin and the goal of a challenge. Empty in free play. */
+  /** The spin of a challenge or a tournament. Empty in free play. */
   matchStatus: string;
 }
 

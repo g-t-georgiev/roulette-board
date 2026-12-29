@@ -652,6 +652,7 @@ button:disabled {
 
 /* Setup Dialog */
 .setup-dialog {
+  color-scheme: dark;
   margin: auto;
   width: min(560px, 94vw);
   background: #0f1c16;

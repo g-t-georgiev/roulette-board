@@ -827,4 +827,25 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     mounted = mountRouletteApp({ rng: () => 1 });
     expect(mounted.engine.players[1].botStyle).toBe('martingale');
   });
+
+  it('fills the table for a tournament and gives everyone the same balance', () => {
+    window.localStorage.setItem(
+      'roulette-board:table',
+      JSON.stringify({ players: [{ name: 'A', isBot: false, balance: 7000 }] })
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(() => {
+      setField('cfg-match', 'tournament');
+      const one = document.querySelector<HTMLButtonElement>(
+        '#seat-count-control [data-count="1"]'
+      )!;
+      expect(one.disabled).toBe(true);
+    });
+    expect(mounted.engine.players.map((p) => [p.balance, p.isBot])).toEqual([
+      [1000, false],
+      [1000, true],
+      [1000, true],
+      [1000, true],
+    ]);
+  });
 });
