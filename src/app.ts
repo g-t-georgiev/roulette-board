@@ -15,6 +15,7 @@ import { RoundController } from './game/roundController';
 import { describePocket } from './game/roundText';
 import { loadTable, saveTable } from './game/savedTable';
 import { loadSettings, storeSettings } from './game/settings';
+import { Statistics } from './game/statistics';
 import { getElement } from './ui/dom';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
@@ -22,6 +23,7 @@ import { createRacetrack } from './ui/racetrack';
 import { createSavedBetsDialog } from './ui/savedBetsDialog';
 import { createSettingsDialog } from './ui/settingsDialog';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
+import { createStatisticsDialog } from './ui/statisticsDialog';
 import { Wheel } from './wheel/wheel';
 
 const FAST_SPIN_RATE = 1.8;
@@ -132,6 +134,7 @@ export function mountRouletteApp(options?: {
     }
   );
 
+  const statistics = new Statistics();
   const settings = loadSettings();
   function applySettings(): void {
     soundEngine.volume = settings.volume;
@@ -170,6 +173,7 @@ export function mountRouletteApp(options?: {
         soundEngine.vibrate(60);
       }
       saveTable(engine);
+      if (engine.lastSettlement) statistics.add(engine.lastSettlement);
       const { collectStart, duration } = renderer.startSettlement();
       // The balance rises while the players take their chips
       hud.countWinnings(collectStart, COLLECT_SECONDS);
@@ -199,7 +203,7 @@ export function mountRouletteApp(options?: {
     },
   });
 
-  const destroySettings = createSettingsDialog(engine, settings, {
+  const pauseWhileOpen = {
     opened: () => {
       isDialogOpen = true;
       syncPause();
@@ -208,6 +212,12 @@ export function mountRouletteApp(options?: {
       isDialogOpen = false;
       syncPause();
     },
+  };
+
+  const destroyStatistics = createStatisticsDialog(engine, statistics, pauseWhileOpen);
+
+  const destroySettings = createSettingsDialog(engine, settings, {
+    ...pauseWhileOpen,
     changed: () => {
       applySettings();
       storeSettings(settings);
@@ -301,6 +311,7 @@ export function mountRouletteApp(options?: {
       renderer.destroy();
       destroySetup();
       destroySettings();
+      destroyStatistics();
       landscape.destroy();
       hud.destroy();
       racetrack.destroy();
