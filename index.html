@@ -22,6 +22,7 @@
         <div id="table-rules-summary" class="rules-summary"></div>
 
         <div class="top-actions">
+          <button id="btn-guide" type="button" class="btn-secondary">Help</button>
           <button id="btn-statistics" type="button" class="btn-secondary">Statistics</button>
           <button id="btn-settings" type="button" class="btn-secondary">Settings</button>
           <button id="btn-setup" type="button" class="btn-primary">Table Setup</button>
@@ -171,6 +172,31 @@
       <button id="btn-clear-statistics" type="button" class="btn-secondary">
         Clear Statistics
       </button>
+    </dialog>
+
+    <dialog id="guide-dialog" class="setup-dialog" aria-labelledby="guide-title">
+      <div class="setup-header">
+        <h2 id="guide-title">How to Play</h2>
+        <button id="btn-close-guide" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div class="statistics-content">
+        <ol class="guide-steps">
+          <li>Pick a chip and tap the table. A chip on a line covers the numbers on both sides.</li>
+          <li>Confirm your turn or spin the wheel.</li>
+          <li>Winning bets are paid and stay yours. The house takes the others.</li>
+        </ol>
+        <table class="rounds-table">
+          <thead>
+            <tr>
+              <th>Bet</th>
+              <th>Pays</th>
+              <th>Chance</th>
+            </tr>
+          </thead>
+          <tbody id="guide-odds"></tbody>
+        </table>
+        <p id="guide-edge" class="field-label"></p>
+      </div>
     </dialog>
 
     <dialog id="setup-dialog" class="setup-dialog" aria-labelledby="setup-dialog-title">

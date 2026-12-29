@@ -137,6 +137,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.clear();
+    window.localStorage.setItem('roulette-board:guide-seen', 'true');
     document.body.innerHTML = loadBodyFromIndexHtml();
 
     originalGetContextDescriptor = Object.getOwnPropertyDescriptor(
@@ -672,5 +673,26 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     expect(content.querySelectorAll('tbody tr')).toHaveLength(1);
     clickButton('btn-clear-statistics');
     expect(content.textContent).toBe('No rounds played yet.');
+  });
+
+  it('opens the guide only on the first visit, with the odds of the current wheel', () => {
+    window.localStorage.removeItem('roulette-board:guide-seen');
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const isOpen = () => getEl('guide-dialog', HTMLDialogElement).open;
+    expect(isOpen()).toBe(true);
+    expect(getEl('guide-odds', HTMLElement).firstElementChild?.textContent).toBe(
+      'One number35 to 12.7%'
+    );
+    clickButton('btn-close-guide');
+
+    mounted.destroy();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(isOpen()).toBe(false);
+    applySetup(() => {
+      getEl('cfg-variant', HTMLSelectElement).value = 'american';
+    });
+    clickButton('btn-guide');
+    expect(getEl('guide-edge', HTMLElement).textContent).toContain('5.3%');
   });
 });

@@ -17,6 +17,7 @@ import { loadTable, saveTable } from './game/savedTable';
 import { loadSettings, storeSettings } from './game/settings';
 import { Statistics } from './game/statistics';
 import { getElement } from './ui/dom';
+import { createGuideDialog } from './ui/guideDialog';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
 import { createRacetrack } from './ui/racetrack';
@@ -214,6 +215,8 @@ export function mountRouletteApp(options?: {
     },
   };
 
+  const guide = createGuideDialog(engine, pauseWhileOpen);
+
   const destroyStatistics = createStatisticsDialog(engine, statistics, pauseWhileOpen);
 
   const destroySettings = createSettingsDialog(engine, settings, {
@@ -303,6 +306,7 @@ export function mountRouletteApp(options?: {
   renderer.start();
   syncPause();
   round.openBetting();
+  guide.openOnFirstVisit();
 
   return {
     engine,
@@ -312,6 +316,7 @@ export function mountRouletteApp(options?: {
       destroySetup();
       destroySettings();
       destroyStatistics();
+      guide.destroy();
       landscape.destroy();
       hud.destroy();
       racetrack.destroy();

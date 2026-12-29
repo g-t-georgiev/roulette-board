@@ -625,6 +625,15 @@ button:disabled {
   background: #047857;
 }
 
+.guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 1.2em;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
 /* Setup Dialog */
 .setup-dialog {
   margin: auto;
@@ -792,7 +801,7 @@ button:disabled {
   }
   .seats-strip {
     grid-area: 1 / 1;
-    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     gap: 6px;
   }
   .seat-card {
@@ -872,7 +881,22 @@ button:disabled {
     height: 34px;
     font-size: 0.74rem;
   }
-  .controls-bar .action-buttons button {
+  .controls-bar .action-buttons button,
+  .top-actions button {
     padding: 4px 6px;
+  }
+  /* The name above the balance, so that four seats fit */
+  .seat-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 2px 6px;
+  }
+  .seat-swatch {
+    height: 10px;
+  }
+  .seat-name,
+  .seat-balance {
+    font-size: 0.7rem;
   }
 }
