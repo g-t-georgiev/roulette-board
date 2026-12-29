@@ -243,9 +243,7 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.78rem;
+  font-size: 0.95rem;
   font-weight: 800;
   color: #0f172a;
   cursor: pointer;
@@ -258,7 +256,7 @@ input {
 .chip-btn::after {
   content: '';
   position: absolute;
-  inset: 5px;
+  inset: 3px;
   border-radius: 50%;
   background: #f8fafc;
   z-index: 0;
@@ -596,10 +594,10 @@ button:disabled {
     font-size: 0.74rem;
   }
   .app-shell .chip-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     padding: 0;
-    font-size: 0.66rem;
+    font-size: 0.86rem;
   }
   .chip-btn.is-selected {
     transform: none;
