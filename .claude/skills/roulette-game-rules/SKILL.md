@@ -74,7 +74,7 @@ description: Complete specification for Roulette including table architecture, v
 
 - **Mode A: Sequential Turn-Based (Default for Pass-and-Play / Turn Games):**
   - Players sit in `Seat 1..N`. Active player's seat HUD glows; other seats are locked.
-  - Active player controls: `Chip Selector`, `Undo Last Chip`, `Clear All`, `Double (2x)`, `Rebet`, and `Confirm / End Turn`.
+  - Active player controls: `Chip Selector`, `Undo Last Chip` (a racetrack bet is undone as a whole), `Clear All`, `Double (2x)`, `Rebet`, and `Confirm / End Turn`.
   - Once all players confirm, the Croupier initiates the spin.
 - **Mode B: Simultaneous Open Table:** All players place bets concurrently before a countdown timer reaches `0`.
 

@@ -452,8 +452,8 @@ describe('Game State Machine, Limits & Multiplayer Turn Flow (SKILL.md §6)', ()
     expect(engine.placeBet({ type: 'straight', coveredNumbers: [8], stake: 30 }).ok).toBe(false);
 
     // Undo restores balance
-    const undone = engine.undoLastBet();
-    expect(undone?.stake).toBe(25);
+    const [undone] = engine.undoLastBets();
+    expect(undone.stake).toBe(25);
     expect(engine.activePlayer.balance).toBe(50);
 
     // Confirm Alice -> switches to Bob

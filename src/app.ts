@@ -2,11 +2,13 @@ import { soundEngine } from './audio/soundEngine';
 import { RouletteCanvasRenderer } from './canvas/RouletteCanvasRenderer';
 import { COLLECT_SECONDS } from './canvas/settlement';
 import { type CanvasHotspot } from './canvas/tableGeometry';
+import { getNeighbourBets, getSectionBets, WHEEL_SECTIONS } from './engine/announcedBets';
 import {
   CHIP_DENOMINATIONS,
   getWheelSequence,
   RouletteGameEngine,
   STARTING_BALANCE,
+  type BetInput,
 } from './engine/rouletteEngine';
 import { formatMoney } from './format';
 import { RoundController } from './game/roundController';
@@ -15,6 +17,7 @@ import { loadTable, saveTable } from './game/savedTable';
 import { getElement } from './ui/dom';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
+import { createRacetrack } from './ui/racetrack';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
 import { Wheel } from './wheel/wheel';
 
@@ -61,6 +64,16 @@ export function mountRouletteApp(options?: {
   const btnSound = getElement('btn-sound', HTMLButtonElement);
 
   const canHumanBet = () => engine.roundState === 'BETTING_OPEN' && !engine.activePlayer.isBot;
+
+  const racetrack = createRacetrack(engine, {
+    neighboursPicked: (pocket, count) =>
+      placeTogether(
+        getNeighbourBets(pocket, count, selectedChipValue, engine.config.variant),
+        `${pocket} and ${count} on each side`
+      ),
+    sectionPicked: (section) =>
+      placeTogether(getSectionBets(section, selectedChipValue), WHEEL_SECTIONS[section].label),
+  });
 
   const hud = createHud(engine, selectedChipValue, {
     undo,
@@ -119,7 +132,10 @@ export function mountRouletteApp(options?: {
       announcement = text;
     },
     feedback: (text, tone) => hud.setFeedback(text, tone),
-    changed: () => hud.sync(),
+    changed: () => {
+      hud.sync();
+      racetrack.sync();
+    },
     botBetPlaced: () => soundEngine.playChipPlace(),
     spinStarted: () => wheel.launch(),
     ballPlanned: (winningPocket) => {
@@ -188,12 +204,22 @@ export function mountRouletteApp(options?: {
     hud.sync();
   }
 
+  function placeTogether(bets: BetInput[], label: string): void {
+    const total = bets.reduce((sum, bet) => sum + bet.stake, 0);
+    repeatBets(() => engine.placeAnnouncedBet(bets), `${formatMoney(total)} on ${label}`);
+  }
+
   function undo(): void {
     if (!canHumanBet()) return;
-    const removed = engine.undoLastBet();
-    if (!removed) return;
+    const removed = engine.undoLastBets();
+    if (removed.length === 0) return;
     soundEngine.playChipClear();
-    hud.setFeedback(`Removed ${formatMoney(removed.stake)} from ${removed.label}`);
+    const total = formatMoney(removed.reduce((sum, bet) => sum + bet.stake, 0));
+    hud.setFeedback(
+      removed.length === 1
+        ? `Removed ${total} from ${removed[0].label}`
+        : `Removed ${total} in ${removed.length} bets`
+    );
     hud.sync();
   }
 
@@ -239,6 +265,7 @@ export function mountRouletteApp(options?: {
       destroySetup();
       landscape.destroy();
       hud.destroy();
+      racetrack.destroy();
       btnSound.removeEventListener('click', onSoundClick);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       soundEngine.destroy();
