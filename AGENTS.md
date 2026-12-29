@@ -1,19 +1,44 @@
-# Roulette Table Game — Agent Instructions
+# Roulette Table Game
+
+A canvas roulette table in TypeScript: European and American wheels, 1 to 4 seats, human or bot.
+
+## Rules
+
+The repository's own rules are in `.agents/rules/`. They always apply, so read them before you start. Where a skill says something else, the rule wins.
+
+- [git-workflow](.agents/rules/git-workflow.md): the `main` and `dev` branches, branch names, commits, pull requests, merge methods, and review comments. Feature branches are always created from `dev`.
+
+## Skills
+
+Step-by-step guides are in `.agents/skills/`. Read the matching one before you start the task.
+
+Project:
+
+- [roulette-game-rules](.agents/skills/roulette-game-rules/SKILL.md): wheel sequences, table layout, bets and payouts, turn flow, and round states. Read it before changing game logic or the table.
+- [agent-directory-structure](.agents/skills/agent-directory-structure/SKILL.md): where instructions, rules, and skills live. Read it before changing any of them.
+
+Workflow:
+
+- [conventional-branch](.agents/skills/conventional-branch/SKILL.md): name and create branches.
+- [conventional-commits](.agents/skills/conventional-commits/SKILL.md): split changes into commits and write header-only messages.
+- [pull-requests](.agents/skills/pull-requests/SKILL.md): write titles and short descriptions, choose the merge method, and write merge commits.
+- [protected-branches](.agents/skills/protected-branches/SKILL.md): protect `main` and `dev` with rulesets and a required status check.
+- [conventional-comments](.agents/skills/conventional-comments/SKILL.md): write code review comments.
+- [deslop-ui](.agents/skills/deslop-ui/SKILL.md): keep interfaces simple and free of clutter. Use it for all UI work. The look of the canvas table itself follows `roulette-game-rules`.
 
 ## Architecture
 
-- `src/engine/rouletteEngine.ts`: Pure, framework-agnostic Roulette rules, topology, CSPRNG, multiplayer turns, and settlement engine (zero DOM/UI dependencies).
-- `src/engine/rouletteEngine.test.ts`: Comprehensive Vitest suite locking down wheel sequences, pocket colors, grid adjacencies, 0/00 losses, La Partage, and round state machine transitions.
-- `src/canvas/`: HTML5 Canvas 2D table, wheel/ball physics, interactive inside/outside hotspot geometry, clay chips, and dolly animations.
-- `src/audio/`: Synthesized Web Audio API feedback (chip clink, wheel ticks, win chime).
-- `src/ui/`: Minimal HUD controls, player seat bar, table configuration drawer, and round history.
+- `src/engine/`: rules, bets, turns, and settlement. Keep it free of DOM and UI dependencies.
+- `src/canvas/`: table drawing, wheel and ball animation, and bet hotspot geometry.
+- `src/audio/`: synthesized sound effects.
+- `src/app.ts`: connects the engine, canvas, sound, and the HUD in `index.html`. It also runs the bots and the round timers.
+- `src/integration/`, `src/e2e/`: tests of the mounted app. Unit, golden, and regression tests sit next to the code they cover.
+- `scripts/`: builds the GitHub Pages site with one build per branch.
+- `app/`, `utils/`, `assets/`, `main.js`: the old web component version. Nothing in `src/` uses it.
 
-## Domain Rules
+## Vite+
 
-Follow `.claude/skills/roulette-game-rules/SKILL.md` as the single source of truth for wheel sequences, pocket colors, 3x12 grid topology, payouts, multiplayer turn flow, and round lifecycle.
+This project uses Vite+, a single CLI (`vp`) for the runtime, packages, dev server, builds, checks, and tests. Read [vite-plus](.agents/skills/vite-plus/SKILL.md) before running any of these.
 
-## Commands
-
-- `npm test` — Run Vitest unit tests
-- `npm run build` — Typecheck and bundle production build
-- `npm run dev` — Start Vite dev server on `0.0.0.0:3000`
+- Run `vp install` after pulling changes, and `vp check` and `vp test` before finishing. Every change must pass both.
+- Run project scripts with `vp run <name>` and TypeScript or JavaScript files with `vpx <file>`.
