@@ -9,3 +9,9 @@ export function formatMoney(amount: number): string {
   const format = Number.isInteger(amount) ? wholeDollars : dollarsAndCents;
   return `$${format.format(amount)}`;
 }
+
+/** Shows the sign of a win or loss, e.g. +$25 or -$10. */
+export function formatProfit(amount: number): string {
+  if (amount === 0) return formatMoney(0);
+  return `${amount > 0 ? '+' : '-'}${formatMoney(Math.abs(amount))}`;
+}

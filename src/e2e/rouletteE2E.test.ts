@@ -112,6 +112,7 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.clear();
+    window.localStorage.setItem('roulette-board:guide-seen', 'true');
     document.body.innerHTML = loadBodyFromIndexHtml();
 
     originalGetContextDescriptor = Object.getOwnPropertyDescriptor(

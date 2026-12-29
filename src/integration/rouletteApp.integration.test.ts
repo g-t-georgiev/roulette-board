@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { mountRouletteApp, type MountedRouletteApp } from '../app';
 import { buildCanvasHotspots } from '../canvas/tableGeometry';
+import { type RoundState, type RouletteGameEngine } from '../engine/rouletteEngine';
 import { BETTING_SECONDS } from '../game/roundController';
 
 const NOOP = () => {};
@@ -97,7 +98,25 @@ function clickSpot(id: string): void {
 }
 
 const clickButton = (id: string) => getEl(id, HTMLButtonElement).click();
+const pickOnTrack = (label: string) =>
+  document
+    .querySelector(`#racetrack [aria-label="${label}"]`)!
+    .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+const setField = (id: string, value: string, event = 'change') => {
+  const field = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)!;
+  field.value = value;
+  field.dispatchEvent(new Event(event));
+};
+
+const shownBalance = () => document.querySelector('.seat-balance')?.textContent;
 const feedback = () => getEl('feedback-line', HTMLElement).textContent;
+
+function waitFor(engine: RouletteGameEngine, state: RoundState): void {
+  for (let time = 0; engine.roundState !== state && time < FULL_ROUND; time += 50) {
+    vi.advanceTimersByTime(50);
+  }
+  expect(engine.roundState).toBe(state);
+}
 
 function applySetup(change: () => void = NOOP): void {
   clickButton('btn-setup');
@@ -118,6 +137,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     window.localStorage.clear();
+    window.localStorage.setItem('roulette-board:guide-seen', 'true');
     document.body.innerHTML = loadBodyFromIndexHtml();
 
     originalGetContextDescriptor = Object.getOwnPropertyDescriptor(
@@ -488,5 +508,191 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
       expect(engine.history[0].pocket).toBe(32);
       expect(engine.players[0].balance).toBe(1005 + round * 5);
     }
+  });
+
+  it('raises the shown balance only when the player takes the chips', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(useOpenTable);
+    clickSpot('red');
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'SWEEP_AND_PAYOUT');
+    expect(engine.players[0].balance).toBe(1005);
+    expect(shownBalance()).toBe('$995');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(shownBalance()).toBe('$1,005');
+  });
+
+  it('bets on wheel sections and neighbours with the racetrack', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    clickButton('btn-racetrack');
+    pickOnTrack('Voisins');
+    expect(engine.players[0].balance).toBe(955);
+    expect(getEl('racetrack-feedback', HTMLElement).textContent).toBe('$45 on Voisins');
+    pickOnTrack('26 and neighbours');
+    expect(engine.bets.slice(-5).map((bet) => bet.coveredNumbers[0])).toEqual([35, 3, 26, 0, 32]);
+    clickButton('btn-undo-racetrack');
+    expect(engine.players[0].balance).toBe(955);
+    clickButton('btn-confirm');
+    expect(getEl('racetrack-dialog', HTMLDialogElement).open).toBe(false);
+    expect(getEl('btn-racetrack', HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers no wheel sections on the American wheel', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(() => {
+      getEl('cfg-variant', HTMLSelectElement).value = 'american';
+    });
+    clickButton('btn-racetrack');
+    expect(document.querySelectorAll('#racetrack .track-cell')).toHaveLength(38);
+    expect(document.querySelectorAll('#racetrack .track-section')).toHaveLength(0);
+  });
+
+  it('saves the bets on the table and places them again with one tap', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickButton('btn-saved-bets');
+    expect(getEl('btn-save-bets', HTMLButtonElement).disabled).toBe(true);
+    clickButton('btn-close-saved-bets');
+
+    clickSpot('red');
+    clickSpot('red');
+    clickSpot('straight-17');
+    clickButton('btn-saved-bets');
+    getEl('saved-bets-name', HTMLInputElement).value = 'Lucky';
+    getEl('saved-bets-form', HTMLFormElement).dispatchEvent(
+      new Event('submit', { cancelable: true })
+    );
+    clickButton('btn-close-saved-bets');
+    clickButton('btn-clear');
+
+    // The list survives a reload
+    mounted.destroy();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    clickButton('btn-saved-bets');
+    expect(getEl('saved-bets-list', HTMLElement).textContent).toBe('Lucky$15Delete');
+    document.querySelector<HTMLButtonElement>('.saved-bets-place')!.click();
+    expect(engine.bets.map((bet) => [bet.hotspotId, bet.stake])).toEqual([
+      ['red', 10],
+      ['straight-17', 5],
+    ]);
+    expect(feedback()).toBe('$15 on Lucky');
+    expect(getEl('saved-bets-dialog', HTMLDialogElement).open).toBe(false);
+    clickButton('btn-undo');
+    expect(engine.bets).toEqual([]);
+
+    clickButton('btn-saved-bets');
+    document.querySelector<HTMLButtonElement>('[aria-label="Delete Lucky"]')!.click();
+    expect(document.querySelectorAll('.saved-bets-place')).toHaveLength(0);
+  });
+
+  it('ignores saved bets that cannot be read', () => {
+    window.localStorage.setItem(
+      'roulette-board:saved-bets',
+      JSON.stringify([
+        { name: 'Bad', variant: 'european', bets: [{ spot: 'red', stake: -5 }] },
+        { name: 'Good', variant: 'european', bets: [{ spot: 'red', stake: 5 }] },
+      ])
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickButton('btn-saved-bets');
+    expect(getEl('saved-bets-list', HTMLElement).textContent).toBe('Good$5Delete');
+  });
+
+  it('keeps every saved entry when the list is full', () => {
+    const entry = { variant: 'european', bets: [{ spot: 'red', stake: 5 }] };
+    const full = Array.from({ length: 12 }, (_, i) => ({ ...entry, name: `Bets ${i}` }));
+    window.localStorage.setItem('roulette-board:saved-bets', JSON.stringify(full));
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickSpot('red');
+    clickButton('btn-saved-bets');
+    expect(getEl('btn-save-bets', HTMLButtonElement).disabled).toBe(true);
+    getEl('saved-bets-form', HTMLFormElement).dispatchEvent(
+      new Event('submit', { cancelable: true })
+    );
+    expect(document.querySelectorAll('.saved-bets-place')).toHaveLength(12);
+  });
+
+  it('applies and remembers the settings and the table limits', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickButton('btn-settings');
+    setField('set-volume', '40', 'input');
+    setField('set-speed', 'fast');
+    setField('set-felt', 'blue');
+    setField('set-limits', '25');
+    clickButton('btn-close-settings');
+    expect(mounted.engine.config).toMatchObject({ tableMin: 25, tableMax: 5000 });
+    clickSpot('red');
+    expect(feedback()).toBe('Minimum bet is $25');
+
+    mounted.destroy();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    expect(engine.config).toMatchObject({ tableMin: 25, tableMax: 5000 });
+    clickButton('btn-settings');
+    expect(getEl('set-volume', HTMLInputElement).value).toBe('40');
+    expect(getEl('set-speed', HTMLSelectElement).value).toBe('fast');
+    expect(getEl('set-felt', HTMLSelectElement).value).toBe('blue');
+    clickButton('btn-close-settings');
+
+    // Bots respect the minimum too
+    document.querySelector<HTMLButtonElement>('.chip-btn[data-value="25"]')!.click();
+    clickSpot('red');
+    clickButton('btn-settings');
+    expect(getEl('set-limits', HTMLSelectElement).disabled).toBe(true);
+    clickButton('btn-close-settings');
+    clickButton('btn-confirm');
+    vi.advanceTimersByTime(800);
+    expect(engine.bets.filter((bet) => bet.playerId === 'p2').map((bet) => bet.stake)).toEqual([
+      25, 25,
+    ]);
+  });
+
+  it('shows the played rounds in the statistics and clears them on the second click', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(useOpenTable);
+    const content = getEl('statistics-content', HTMLElement);
+    clickButton('btn-statistics');
+    expect(content.textContent).toBe('No rounds played yet.');
+    clickButton('btn-close-statistics');
+    clickSpot('red');
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    clickButton('btn-statistics');
+    expect(content.querySelector('.figures')?.textContent).toBe(
+      'Profit+$5Rounds1Total Bet$5Biggest Win$5'
+    );
+    expect(content.querySelector('tbody')?.textContent).toBe('32$5+$5');
+    clickButton('btn-clear-statistics');
+    expect(content.querySelectorAll('tbody tr')).toHaveLength(1);
+    clickButton('btn-clear-statistics');
+    expect(content.textContent).toBe('No rounds played yet.');
+  });
+
+  it('opens the guide only on the first visit, with the odds of the current wheel', () => {
+    window.localStorage.removeItem('roulette-board:guide-seen');
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const isOpen = () => getEl('guide-dialog', HTMLDialogElement).open;
+    expect(isOpen()).toBe(true);
+    expect(getEl('guide-odds', HTMLElement).firstElementChild?.textContent).toBe(
+      'One number35 to 12.7%'
+    );
+    clickButton('btn-close-guide');
+
+    mounted.destroy();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(isOpen()).toBe(false);
+    applySetup(() => {
+      getEl('cfg-variant', HTMLSelectElement).value = 'american';
+    });
+    clickButton('btn-guide');
+    expect(getEl('guide-edge', HTMLElement).textContent).toContain('5.3%');
   });
 });

@@ -16,3 +16,16 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
   el.append(...children);
   return el;
 }
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function createSvg<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attributes: Record<string, string | number>,
+  ...children: (Node | string)[]
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, String(value));
+  el.append(...children);
+  return el;
+}

@@ -45,6 +45,8 @@ export interface Bet {
   stake: number;
   label: string;
   hotspotId?: string;
+  /** Chips of one announced bet have the same number, and are undone together. */
+  group?: number;
 }
 
 export interface BetHotspotDefinition {
@@ -828,6 +830,13 @@ export function getHotAndColdPockets(
   };
 }
 
+/** The limits that a table can have, for one player on one spot. */
+export const TABLE_LIMITS: readonly Pick<TableConfig, 'tableMin' | 'tableMax'>[] = [
+  { tableMin: 1, tableMax: 1000 },
+  { tableMin: 5, tableMax: 500 },
+  { tableMin: 25, tableMax: 5000 },
+];
+
 export class RouletteGameEngine {
   public config: TableConfig;
   public roundState: RoundState = 'BETTING_OPEN';
@@ -840,6 +849,7 @@ export class RouletteGameEngine {
   public history: RoundHistoryEntry[] = [];
 
   private betCounter = 0;
+  private groupCounter = 0;
   private readonly rng: (maxExclusive: number) => number;
 
   constructor(options?: {
@@ -874,6 +884,13 @@ export class RouletteGameEngine {
 
   public get activePlayer(): Player {
     return this.players[this.activePlayerIndex];
+  }
+
+  /** True while a person, and not a bot, may change bets. */
+  public get canHumanBet(): boolean {
+    const { isBot, confirmed } = this.activePlayer;
+    const isDone = this.config.turnMode === 'sequential' && confirmed;
+    return this.roundState === 'BETTING_OPEN' && !isBot && !isDone;
   }
 
   public setPlayers(players: readonly PlayerSetup[]): void {
@@ -1037,13 +1054,24 @@ export class RouletteGameEngine {
     return { ok: true, bets: newBets };
   }
 
-  public undoLastBet(playerId = this.activePlayer.id): Bet | null {
+  /** Places several chips as one bet, e.g. a wheel section. */
+  public placeAnnouncedBet(inputs: readonly BetInput[]): { ok: boolean; error?: string } {
+    const res = this.placeBets(inputs);
+    if (!res.ok) return res;
+    this.groupCounter += 1;
+    for (const bet of res.bets) bet.group = this.groupCounter;
+    return { ok: true };
+  }
+
+  /** Takes back the last chip of the player, or all chips of an announced bet. */
+  public undoLastBets(playerId = this.activePlayer.id): Bet[] {
     const { player } = this.findBettor(playerId);
-    if (!player) return null;
-    const index = this.bets.findLastIndex((b) => b.playerId === playerId);
-    if (index === -1) return null;
-    const [removed] = this.bets.splice(index, 1);
-    player.balance += removed.stake;
+    const last = this.bets.findLast((b) => b.playerId === playerId);
+    if (!player || !last) return [];
+    const { group } = last;
+    const removed = group === undefined ? [last] : this.bets.filter((b) => b.group === group);
+    this.bets = this.bets.filter((b) => !removed.includes(b));
+    player.balance += removed.reduce((sum, b) => sum + b.stake, 0);
     return removed;
   }
 

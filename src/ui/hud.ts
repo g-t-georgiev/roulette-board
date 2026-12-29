@@ -19,6 +19,8 @@ export interface Hud {
   /** Redraws seats, table rules, and button states from the engine. */
   sync: () => void;
   setFeedback: (message: string, tone?: FeedbackTone) => void;
+  /** Lets the balances rise to their new value, after a delay. Both times are in seconds. */
+  countWinnings: (delay: number, duration: number) => void;
   destroy: () => void;
 }
 
@@ -31,9 +33,15 @@ export function createHud(
   const rulesSummary = getElement('table-rules-summary', HTMLElement);
   const seatsStrip = getElement('seats-strip', HTMLElement);
   const chipRack = getElement('chip-rack', HTMLElement);
-  const feedbackLine = getElement('feedback-line', HTMLElement);
+  // Dialogs cover the table, so they repeat the message
+  const feedbackLines = [
+    getElement('feedback-line', HTMLElement),
+    getElement('racetrack-feedback', HTMLElement),
+    getElement('saved-bets-feedback', HTMLElement),
+  ];
   const btnSetup = getElement('btn-setup', HTMLButtonElement);
   const btnUndo = getElement('btn-undo', HTMLButtonElement);
+  const btnUndoRacetrack = getElement('btn-undo-racetrack', HTMLButtonElement);
   const btnClear = getElement('btn-clear', HTMLButtonElement);
   const btnDouble = getElement('btn-double', HTMLButtonElement);
   const btnRebet = getElement('btn-rebet', HTMLButtonElement);
@@ -44,6 +52,7 @@ export function createHud(
   const listeners = new AbortController();
   const { signal } = listeners;
   btnUndo.addEventListener('click', actions.undo, { signal });
+  btnUndoRacetrack.addEventListener('click', actions.undo, { signal });
   btnClear.addEventListener('click', actions.clear, { signal });
   btnDouble.addEventListener('click', actions.double, { signal });
   btnRebet.addEventListener('click', actions.rebet, { signal });
@@ -71,6 +80,31 @@ export function createHud(
       btn.classList.toggle('is-selected', isSelected);
       btn.setAttribute('aria-pressed', String(isSelected));
     });
+  }
+
+  /** 0 to 1, how much of the returned chips is already part of the shown balances. */
+  let countProgress = 1;
+  let countFrame = 0;
+
+  function getShownBalance(player: Player): number {
+    if (engine.roundState !== 'SWEEP_AND_PAYOUT' || countProgress === 1) return player.balance;
+    const returned = engine.lastSettlement?.playerTotals[player.id]?.returned ?? 0;
+    return Math.round(player.balance - returned * (1 - countProgress));
+  }
+
+  function countWinnings(delay: number, duration: number): void {
+    window.cancelAnimationFrame(countFrame);
+    countProgress = 0;
+    const start = performance.now() + delay * 1000;
+    const step = () => {
+      const elapsed = (performance.now() - start) / (duration * 1000);
+      countProgress = Math.min(1, Math.max(0, elapsed));
+      seatsStrip.querySelectorAll('.seat-balance').forEach((balance, idx) => {
+        balance.textContent = formatMoney(getShownBalance(engine.players[idx]));
+      });
+      if (countProgress < 1) countFrame = window.requestAnimationFrame(step);
+    };
+    countFrame = window.requestAnimationFrame(step);
   }
 
   function getSeatStatus(player: Player, isActive: boolean): string {
@@ -104,7 +138,7 @@ export function createHud(
       createElement(
         'div',
         'seat-figures',
-        createElement('span', 'seat-balance', formatMoney(player.balance)),
+        createElement('span', 'seat-balance', formatMoney(getShownBalance(player))),
         createElement(
           'span',
           'seat-bet',
@@ -155,9 +189,10 @@ export function createHud(
       const player = engine.activePlayer;
       const bettingOpen = engine.roundState === 'BETTING_OPEN';
       const isSequential = turnMode === 'sequential';
-      const canBet = bettingOpen && !player.isBot && !(isSequential && player.confirmed);
+      const canBet = engine.canHumanBet;
       const hasBets = engine.getPlayerActiveStake(player.id) > 0;
       btnUndo.disabled = !canBet || !hasBets;
+      btnUndoRacetrack.disabled = btnUndo.disabled;
       btnClear.disabled = !canBet || !hasBets;
       btnDouble.disabled = !canBet || !hasBets;
       btnRebet.disabled = !canBet || player.lastRoundBets.length === 0;
@@ -174,10 +209,16 @@ export function createHud(
       btnSpin.disabled = !bettingOpen || engine.bets.length === 0;
     },
     setFeedback: (message, tone = 'neutral') => {
-      feedbackLine.textContent = message;
-      feedbackLine.classList.toggle('is-error', tone === 'error');
-      feedbackLine.classList.toggle('is-win', tone === 'win');
+      for (const line of feedbackLines) {
+        line.textContent = message;
+        line.classList.toggle('is-error', tone === 'error');
+        line.classList.toggle('is-win', tone === 'win');
+      }
     },
-    destroy: () => listeners.abort(),
+    countWinnings,
+    destroy: () => {
+      window.cancelAnimationFrame(countFrame);
+      listeners.abort();
+    },
   };
 }

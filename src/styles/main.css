@@ -377,6 +377,263 @@ button:disabled {
   background: #34d399;
 }
 
+/* Racetrack: bets on neighbours and parts of the wheel */
+.setup-dialog.racetrack-dialog {
+  width: min(860px, 96vw, (100vh - 190px) * 780 / 268);
+  min-width: min(560px, 96vw);
+}
+
+#racetrack {
+  margin: 14px 0;
+}
+
+#racetrack svg {
+  display: block;
+  width: 100%;
+  user-select: none;
+}
+
+#racetrack g {
+  cursor: pointer;
+}
+
+#racetrack path {
+  stroke: rgba(248, 250, 252, 0.7);
+  stroke-width: 1.5;
+}
+
+#racetrack text {
+  fill: #f8fafc;
+  font-size: 17px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+#racetrack .is-red path {
+  fill: #b91c1c;
+}
+#racetrack .is-black path {
+  fill: #18181b;
+}
+#racetrack .is-green path {
+  fill: #059669;
+}
+#racetrack .track-section path {
+  fill: #14532d;
+}
+#racetrack .track-section:hover path,
+#racetrack .track-section:focus-visible path {
+  fill: #166534;
+}
+
+#racetrack .is-marked path {
+  fill: #ca8a04;
+}
+
+#racetrack g:focus {
+  outline: none;
+}
+
+#racetrack g:focus-visible path {
+  stroke: #fde047;
+  stroke-width: 3;
+}
+
+.racetrack-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#btn-undo-racetrack {
+  margin-left: auto;
+}
+
+.racetrack-controls .seg-btn {
+  min-width: 40px;
+}
+
+/* Saved bets */
+#saved-bets-list {
+  margin: 16px 0;
+}
+
+.saved-bets-row {
+  display: flex;
+  gap: 8px;
+}
+
+.saved-bets-row .field-input {
+  min-width: 0;
+}
+
+.saved-bets-row > :first-child {
+  flex: 1;
+}
+
+.saved-bets-place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 20px;
+  margin-top: 18px;
+}
+
+.settings-grid input {
+  accent-color: var(--accent-emerald);
+}
+
+.settings-grid input[type='range'] {
+  flex: 1;
+  min-height: 38px;
+}
+
+/* Statistics */
+#statistics-seat {
+  margin-left: auto;
+}
+
+.statistics-content {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 18px 0;
+}
+
+.figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 12px;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.figure strong {
+  font-size: 1.15rem;
+}
+
+.profit-chart {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.profit-chart svg {
+  display: block;
+  width: 100%;
+}
+
+.profit-chart text {
+  fill: var(--text-muted);
+  font-size: 12px;
+  text-anchor: end;
+  dominant-baseline: central;
+}
+
+.chart-grid {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+.chart-zero {
+  stroke: rgba(255, 255, 255, 0.35);
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--accent-emerald);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.chart-cursor {
+  stroke: rgba(255, 255, 255, 0.5);
+}
+
+.chart-dot {
+  fill: var(--accent-emerald);
+  stroke: var(--bg-surface);
+  stroke-width: 2;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.profit-chart:not(.is-active) :is(.chart-cursor, .chart-dot, .chart-tooltip) {
+  display: none;
+}
+
+.rounds-table {
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rounds-table :is(th, td) {
+  padding: 6px 0;
+  text-align: right;
+}
+
+.rounds-table :is(th, td):first-child {
+  text-align: left;
+}
+
+.rounds-table th {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.result-badge {
+  display: inline-block;
+  min-width: 30px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.result-badge.is-red {
+  background: #b91c1c;
+}
+.result-badge.is-black {
+  background: #000;
+}
+.result-badge.is-green {
+  background: #047857;
+}
+
+.guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 1.2em;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
 /* Setup Dialog */
 .setup-dialog {
   margin: auto;
@@ -544,7 +801,7 @@ button:disabled {
   }
   .seats-strip {
     grid-area: 1 / 1;
-    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     gap: 6px;
   }
   .seat-card {
@@ -577,6 +834,7 @@ button:disabled {
   }
   .controls-bar {
     grid-area: 3 / 1 / auto / span 2;
+    position: relative;
     flex-wrap: nowrap;
     gap: 8px;
     padding: 0;
@@ -602,13 +860,43 @@ button:disabled {
   .chip-btn.is-selected {
     transform: none;
   }
-  .feedback-line {
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 0.72rem;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
+  /* On the free felt below the bets, because the row has no space left */
+  .controls-bar .feedback-line {
+    position: absolute;
+    right: 8%;
+    bottom: calc(100% + 22px);
+    width: 58%;
+    font-size: 0.74rem;
+    pointer-events: none;
+  }
+  .controls-bar .feedback-line:not(.is-error, .is-win) {
+    color: var(--text-primary);
+  }
+}
+
+/* The smallest phones held sideways */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 760px) {
+  .app-shell .chip-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 0.74rem;
+  }
+  .controls-bar .action-buttons button,
+  .top-actions button {
+    padding: 4px 6px;
+  }
+  /* The name above the balance, so that four seats fit */
+  .seat-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 2px 6px;
+  }
+  .seat-swatch {
+    height: 10px;
+  }
+  .seat-name,
+  .seat-balance {
+    font-size: 0.7rem;
   }
 }

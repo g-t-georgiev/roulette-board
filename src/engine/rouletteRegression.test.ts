@@ -252,7 +252,7 @@ describe('Roulette Rules & State Machine Regression Tests', () => {
     engine.placeBet({ type: 'straight', coveredNumbers: [5], stake: 10 });
     engine.confirmPlayerTurn('p1');
     expect(engine.doublePlayerBets('p1').ok).toBe(false);
-    expect(engine.undoLastBet('p1')).toBeNull();
+    expect(engine.undoLastBets('p1')).toEqual([]);
     expect(engine.clearPlayerBets('p1')).toBe(0);
     expect(engine.getPlayerActiveStake('p1')).toBe(10);
   });

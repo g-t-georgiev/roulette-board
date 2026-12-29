@@ -1,21 +1,33 @@
 import { soundEngine } from './audio/soundEngine';
 import { RouletteCanvasRenderer } from './canvas/RouletteCanvasRenderer';
+import { COLLECT_SECONDS } from './canvas/settlement';
 import { type CanvasHotspot } from './canvas/tableGeometry';
+import { getNeighbourBets, getSectionBets, WHEEL_SECTIONS } from './engine/announcedBets';
 import {
   CHIP_DENOMINATIONS,
   getWheelSequence,
   RouletteGameEngine,
   STARTING_BALANCE,
+  type BetInput,
 } from './engine/rouletteEngine';
 import { formatMoney } from './format';
 import { RoundController } from './game/roundController';
 import { describePocket } from './game/roundText';
 import { loadTable, saveTable } from './game/savedTable';
+import { loadSettings, storeSettings } from './game/settings';
+import { Statistics } from './game/statistics';
 import { getElement } from './ui/dom';
+import { createGuideDialog } from './ui/guideDialog';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
+import { createRacetrack } from './ui/racetrack';
+import { createSavedBetsDialog } from './ui/savedBetsDialog';
+import { createSettingsDialog } from './ui/settingsDialog';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
+import { createStatisticsDialog } from './ui/statisticsDialog';
 import { Wheel } from './wheel/wheel';
+
+const FAST_SPIN_RATE = 1.8;
 
 export interface MountedRouletteApp {
   engine: RouletteGameEngine;
@@ -54,17 +66,27 @@ export function mountRouletteApp(options?: {
   const engine = createEngine(options?.rng);
   let selectedChipValue: number = CHIP_DENOMINATIONS[1];
   let announcement = '';
-  let isSetupOpen = false;
+  let isDialogOpen = false;
 
   const canvas = getElement('roulette-canvas', HTMLCanvasElement);
   const btnSound = getElement('btn-sound', HTMLButtonElement);
 
-  const canHumanBet = () => engine.roundState === 'BETTING_OPEN' && !engine.activePlayer.isBot;
+  const racetrack = createRacetrack(engine, {
+    neighboursPicked: (pocket, count) =>
+      placeTogether(
+        getNeighbourBets(pocket, count, selectedChipValue, engine.config.variant),
+        `${pocket} and ${count} on each side`
+      ),
+    sectionPicked: (section) =>
+      placeTogether(getSectionBets(section, selectedChipValue), WHEEL_SECTIONS[section].label),
+  });
+
+  const savedBets = createSavedBetsDialog(engine, placeTogether);
 
   const hud = createHud(engine, selectedChipValue, {
     undo,
     clear: () => {
-      if (!canHumanBet()) return;
+      if (!engine.canHumanBet) return;
       const refunded = engine.clearPlayerBets();
       if (refunded === 0) return;
       soundEngine.playChipClear();
@@ -113,12 +135,27 @@ export function mountRouletteApp(options?: {
     }
   );
 
+  const statistics = new Statistics();
+  const settings = loadSettings();
+  function applySettings(): void {
+    soundEngine.volume = settings.volume;
+    soundEngine.hasVoice = settings.voice;
+    wheel.spinRate = settings.fastSpin ? FAST_SPIN_RATE : 1;
+    renderer.reduceMotion = settings.reduceMotion;
+    renderer.felt = settings.felt;
+  }
+  applySettings();
+
   const round = new RoundController(engine, {
     announce: (text) => {
       announcement = text;
     },
     feedback: (text, tone) => hud.setFeedback(text, tone),
-    changed: () => hud.sync(),
+    changed: () => {
+      hud.sync();
+      racetrack.sync();
+      savedBets.sync();
+    },
     botBetPlaced: () => soundEngine.playChipPlace(),
     spinStarted: () => wheel.launch(),
     ballPlanned: (winningPocket) => {
@@ -137,17 +174,21 @@ export function mountRouletteApp(options?: {
         soundEngine.vibrate(60);
       }
       saveTable(engine);
-      return renderer.startSettlement();
+      if (engine.lastSettlement) statistics.add(engine.lastSettlement);
+      const { collectStart, duration } = renderer.startSettlement();
+      // The balance rises while the players take their chips
+      hud.countWinnings(collectStart, COLLECT_SECONDS);
+      return duration;
     },
   });
 
   const destroySetup = createSetupDialog(engine, {
     opened: () => {
-      isSetupOpen = true;
+      isDialogOpen = true;
       syncPause();
     },
     cancelled: () => {
-      isSetupOpen = false;
+      isDialogOpen = false;
       syncPause();
     },
     applied: ({ config, players }) => {
@@ -157,16 +198,44 @@ export function mountRouletteApp(options?: {
       engine.setPlayers(players);
       saveTable(engine);
       hud.setFeedback('Table updated.');
-      isSetupOpen = false;
+      isDialogOpen = false;
       round.openBetting();
       syncPause();
+    },
+  });
+
+  const pauseWhileOpen = {
+    opened: () => {
+      isDialogOpen = true;
+      syncPause();
+    },
+    closed: () => {
+      isDialogOpen = false;
+      syncPause();
+    },
+  };
+
+  const guide = createGuideDialog(engine, pauseWhileOpen);
+
+  const destroyStatistics = createStatisticsDialog(engine, statistics, pauseWhileOpen);
+
+  const destroySettings = createSettingsDialog(engine, settings, {
+    ...pauseWhileOpen,
+    changed: () => {
+      applySettings();
+      storeSettings(settings);
+    },
+    limitsChanged: (limits) => {
+      engine.updateConfig(limits);
+      saveTable(engine);
+      hud.sync();
     },
   });
 
   const landscape = createLandscapeGuard(syncPause);
 
   function placeBet({ def }: CanvasHotspot): void {
-    if (!canHumanBet()) return;
+    if (!engine.canHumanBet) return;
     const res = engine.placeBet({
       type: def.type,
       coveredNumbers: def.coveredNumbers,
@@ -184,31 +253,42 @@ export function mountRouletteApp(options?: {
     hud.sync();
   }
 
+  function placeTogether(bets: BetInput[], label: string): boolean {
+    const total = bets.reduce((sum, bet) => sum + bet.stake, 0);
+    return repeatBets(() => engine.placeAnnouncedBet(bets), `${formatMoney(total)} on ${label}`);
+  }
+
   function undo(): void {
-    if (!canHumanBet()) return;
-    const removed = engine.undoLastBet();
-    if (!removed) return;
+    if (!engine.canHumanBet) return;
+    const removed = engine.undoLastBets();
+    if (removed.length === 0) return;
     soundEngine.playChipClear();
-    hud.setFeedback(`Removed ${formatMoney(removed.stake)} from ${removed.label}`);
+    const total = formatMoney(removed.reduce((sum, bet) => sum + bet.stake, 0));
+    hud.setFeedback(
+      removed.length === 1
+        ? `Removed ${total} from ${removed[0].label}`
+        : `Removed ${total} in ${removed.length} bets`
+    );
     hud.sync();
   }
 
-  function repeatBets(action: () => { ok: boolean; error?: string }, message: string): void {
-    if (!canHumanBet()) return;
+  function repeatBets(action: () => { ok: boolean; error?: string }, message: string): boolean {
+    if (!engine.canHumanBet) return false;
     const res = action();
     if (!res.ok) {
       hud.setFeedback(res.error ?? 'Could not place bets', 'error');
-      return;
+      return false;
     }
     soundEngine.playChipPlace();
     hud.setFeedback(message);
     round.humanBetPlaced();
     hud.sync();
+    return true;
   }
 
-  /** The game waits while the setup or the rotate prompt covers it. */
+  /** The game waits while a menu or the rotate prompt covers it. */
   function syncPause(): void {
-    if (isSetupOpen || landscape.isBlocked()) {
+    if (isDialogOpen || landscape.isBlocked()) {
       round.pause();
     } else {
       round.resume();
@@ -226,6 +306,7 @@ export function mountRouletteApp(options?: {
   renderer.start();
   syncPause();
   round.openBetting();
+  guide.openOnFirstVisit();
 
   return {
     engine,
@@ -233,8 +314,13 @@ export function mountRouletteApp(options?: {
       round.destroy();
       renderer.destroy();
       destroySetup();
+      destroySettings();
+      destroyStatistics();
+      guide.destroy();
       landscape.destroy();
       hud.destroy();
+      racetrack.destroy();
+      savedBets.destroy();
       btnSound.removeEventListener('click', onSoundClick);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       soundEngine.destroy();
