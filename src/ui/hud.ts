@@ -33,9 +33,14 @@ export function createHud(
   const rulesSummary = getElement('table-rules-summary', HTMLElement);
   const seatsStrip = getElement('seats-strip', HTMLElement);
   const chipRack = getElement('chip-rack', HTMLElement);
-  const feedbackLine = getElement('feedback-line', HTMLElement);
+  // The racetrack covers the table, so it repeats the message
+  const feedbackLines = [
+    getElement('feedback-line', HTMLElement),
+    getElement('racetrack-feedback', HTMLElement),
+  ];
   const btnSetup = getElement('btn-setup', HTMLButtonElement);
   const btnUndo = getElement('btn-undo', HTMLButtonElement);
+  const btnUndoRacetrack = getElement('btn-undo-racetrack', HTMLButtonElement);
   const btnClear = getElement('btn-clear', HTMLButtonElement);
   const btnDouble = getElement('btn-double', HTMLButtonElement);
   const btnRebet = getElement('btn-rebet', HTMLButtonElement);
@@ -46,6 +51,7 @@ export function createHud(
   const listeners = new AbortController();
   const { signal } = listeners;
   btnUndo.addEventListener('click', actions.undo, { signal });
+  btnUndoRacetrack.addEventListener('click', actions.undo, { signal });
   btnClear.addEventListener('click', actions.clear, { signal });
   btnDouble.addEventListener('click', actions.double, { signal });
   btnRebet.addEventListener('click', actions.rebet, { signal });
@@ -185,6 +191,7 @@ export function createHud(
       const canBet = bettingOpen && !player.isBot && !(isSequential && player.confirmed);
       const hasBets = engine.getPlayerActiveStake(player.id) > 0;
       btnUndo.disabled = !canBet || !hasBets;
+      btnUndoRacetrack.disabled = btnUndo.disabled;
       btnClear.disabled = !canBet || !hasBets;
       btnDouble.disabled = !canBet || !hasBets;
       btnRebet.disabled = !canBet || player.lastRoundBets.length === 0;
@@ -201,9 +208,11 @@ export function createHud(
       btnSpin.disabled = !bettingOpen || engine.bets.length === 0;
     },
     setFeedback: (message, tone = 'neutral') => {
-      feedbackLine.textContent = message;
-      feedbackLine.classList.toggle('is-error', tone === 'error');
-      feedbackLine.classList.toggle('is-win', tone === 'win');
+      for (const line of feedbackLines) {
+        line.textContent = message;
+        line.classList.toggle('is-error', tone === 'error');
+        line.classList.toggle('is-win', tone === 'win');
+      }
     },
     countWinnings,
     destroy: () => {

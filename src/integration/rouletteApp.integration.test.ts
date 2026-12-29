@@ -98,6 +98,10 @@ function clickSpot(id: string): void {
 }
 
 const clickButton = (id: string) => getEl(id, HTMLButtonElement).click();
+const pickOnTrack = (label: string) =>
+  document
+    .querySelector(`#racetrack [aria-label="${label}"]`)!
+    .dispatchEvent(new MouseEvent('click', { bubbles: true }));
 const shownBalance = () => document.querySelector('.seat-balance')?.textContent;
 const feedback = () => getEl('feedback-line', HTMLElement).textContent;
 
@@ -511,5 +515,31 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     expect(shownBalance()).toBe('$995');
     waitFor(engine, 'BETTING_OPEN');
     expect(shownBalance()).toBe('$1,005');
+  });
+
+  it('bets on wheel sections and neighbours with the racetrack', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    clickButton('btn-racetrack');
+    pickOnTrack('Voisins');
+    expect(engine.players[0].balance).toBe(955);
+    expect(getEl('racetrack-feedback', HTMLElement).textContent).toBe('$45 on Voisins');
+    pickOnTrack('26 and neighbours');
+    expect(engine.bets.slice(-5).map((bet) => bet.coveredNumbers[0])).toEqual([35, 3, 26, 0, 32]);
+    clickButton('btn-undo-racetrack');
+    expect(engine.players[0].balance).toBe(955);
+    clickButton('btn-confirm');
+    expect(getEl('racetrack-dialog', HTMLDialogElement).open).toBe(false);
+    expect(getEl('btn-racetrack', HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers no wheel sections on the American wheel', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(() => {
+      getEl('cfg-variant', HTMLSelectElement).value = 'american';
+    });
+    clickButton('btn-racetrack');
+    expect(document.querySelectorAll('#racetrack .track-cell')).toHaveLength(38);
+    expect(document.querySelectorAll('#racetrack .track-section')).toHaveLength(0);
   });
 });

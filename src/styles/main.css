@@ -377,6 +377,84 @@ button:disabled {
   background: #34d399;
 }
 
+/* Racetrack: bets on neighbours and parts of the wheel */
+.setup-dialog.racetrack-dialog {
+  width: min(860px, 96vw, (100vh - 190px) * 780 / 268);
+  min-width: min(560px, 96vw);
+}
+
+#racetrack {
+  margin: 14px 0;
+}
+
+#racetrack svg {
+  display: block;
+  width: 100%;
+  user-select: none;
+}
+
+#racetrack g {
+  cursor: pointer;
+}
+
+#racetrack path {
+  stroke: rgba(248, 250, 252, 0.7);
+  stroke-width: 1.5;
+}
+
+#racetrack text {
+  fill: #f8fafc;
+  font-size: 17px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+#racetrack .is-red path {
+  fill: #b91c1c;
+}
+#racetrack .is-black path {
+  fill: #18181b;
+}
+#racetrack .is-green path {
+  fill: #059669;
+}
+#racetrack .track-section path {
+  fill: #14532d;
+}
+#racetrack .track-section:hover path,
+#racetrack .track-section:focus-visible path {
+  fill: #166534;
+}
+
+#racetrack .is-marked path {
+  fill: #ca8a04;
+}
+
+#racetrack g:focus {
+  outline: none;
+}
+
+#racetrack g:focus-visible path {
+  stroke: #fde047;
+  stroke-width: 3;
+}
+
+.racetrack-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#btn-undo-racetrack {
+  margin-left: auto;
+}
+
+.racetrack-controls .seg-btn {
+  min-width: 40px;
+}
+
 /* Setup Dialog */
 .setup-dialog {
   margin: auto;
@@ -577,6 +655,7 @@ button:disabled {
   }
   .controls-bar {
     grid-area: 3 / 1 / auto / span 2;
+    position: relative;
     flex-wrap: nowrap;
     gap: 8px;
     padding: 0;
@@ -602,13 +681,16 @@ button:disabled {
   .chip-btn.is-selected {
     transform: none;
   }
-  .feedback-line {
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 0.72rem;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
+  /* On the free felt below the bets, because the row has no space left */
+  .controls-bar .feedback-line {
+    position: absolute;
+    right: 8%;
+    bottom: calc(100% + 22px);
+    width: 58%;
+    font-size: 0.74rem;
+    pointer-events: none;
+  }
+  .controls-bar .feedback-line:not(.is-error, .is-win) {
+    color: var(--text-primary);
   }
 }

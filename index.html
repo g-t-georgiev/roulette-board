@@ -49,9 +49,10 @@
           </div>
 
           <div class="action-buttons">
+            <button id="btn-racetrack" type="button" class="btn-secondary">Racetrack</button>
             <button id="btn-undo" type="button" class="btn-secondary">Undo</button>
             <button id="btn-clear" type="button" class="btn-secondary">Clear</button>
-            <button id="btn-double" type="button" class="btn-secondary">Double 2x</button>
+            <button id="btn-double" type="button" class="btn-secondary">Double</button>
             <button id="btn-rebet" type="button" class="btn-secondary">Rebet</button>
             <button id="btn-confirm" type="button" class="btn-accent">Confirm Turn</button>
             <button id="btn-spin" type="button" class="btn-primary">Spin Wheel</button>
@@ -65,6 +66,35 @@
       <p>Turn your phone sideways to play</p>
       <button id="btn-landscape" type="button" class="btn-primary" hidden>Play in Landscape</button>
     </div>
+
+    <dialog
+      id="racetrack-dialog"
+      class="setup-dialog racetrack-dialog"
+      aria-labelledby="racetrack-title"
+    >
+      <div class="setup-header">
+        <h2 id="racetrack-title">Racetrack</h2>
+        <div class="feedback-line" id="racetrack-feedback"></div>
+        <button id="btn-close-racetrack" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div id="racetrack"></div>
+      <div class="racetrack-controls">
+        <span class="field-label" id="neighbour-label">Neighbours on each side</span>
+        <div
+          class="segmented-control"
+          id="neighbour-count"
+          role="group"
+          aria-labelledby="neighbour-label"
+        >
+          <button type="button" data-count="0" class="seg-btn">0</button>
+          <button type="button" data-count="1" class="seg-btn">1</button>
+          <button type="button" data-count="2" class="seg-btn">2</button>
+          <button type="button" data-count="3" class="seg-btn">3</button>
+          <button type="button" data-count="4" class="seg-btn">4</button>
+        </div>
+        <button id="btn-undo-racetrack" type="button" class="btn-secondary">Undo</button>
+      </div>
+    </dialog>
 
     <dialog id="setup-dialog" class="setup-dialog" aria-labelledby="setup-dialog-title">
       <form method="dialog" class="setup-form" id="setup-form">
