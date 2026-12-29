@@ -1,6 +1,12 @@
-import { type Player, type PocketValue, type RouletteGameEngine } from '../engine/rouletteEngine';
+import {
+  type DrawnResult,
+  type Player,
+  type PocketValue,
+  type RouletteGameEngine,
+} from '../engine/rouletteEngine';
 import { type FlightTimes } from '../wheel/wheel';
 import { placeBotBets } from './bots';
+import { BETTING_SECONDS } from './seats';
 import { describeLuckyNumbers, describePocket, describeResults } from './roundText';
 
 export type FeedbackTone = 'neutral' | 'error' | 'win';
@@ -23,10 +29,9 @@ export interface RoundEvents {
   settled: (anyWinners: boolean) => number;
   /** The table is clear again. Betting opens right after this. */
   roundFinished: () => void;
+  /** The spin of an online table has been shown. The table server opens the next round. */
+  onlineSpinShown: () => void;
 }
-
-/** Time to bet at the open table, counted from the first human bet. */
-export const BETTING_SECONDS = 20;
 
 const DELAY = {
   botThinks: 600,
@@ -42,6 +47,10 @@ export class RoundController {
   private readonly timers = new Set<number>();
   private secondsLeft: number | null = null;
   private isPaused = false;
+  /** An online table decides when to bet and when to spin. */
+  private isFollowing = false;
+  private drawnResult: DrawnResult | undefined;
+  private isPlaying = false;
 
   constructor(
     private readonly engine: RouletteGameEngine,
@@ -57,6 +66,7 @@ export class RoundController {
   /** Stops bots and the countdown while the player cannot act. A running spin still ends. */
   public pause(): void {
     this.isPaused = true;
+    if (this.isFollowing) return;
     if (this.engine.roundState === 'BETTING_OPEN') this.clearTimers();
   }
 
@@ -64,7 +74,60 @@ export class RoundController {
   public resume(): void {
     if (!this.isPaused) return;
     this.isPaused = false;
+    if (this.isFollowing) return;
     if (this.engine.roundState === 'BETTING_OPEN') this.continueBetting();
+  }
+
+  /** From now on, only playSpin() and followBetting() move the round. */
+  public startFollowing(): void {
+    this.stopCountdown();
+    this.isFollowing = true;
+  }
+
+  public stopFollowing(): void {
+    this.stopCountdown();
+    this.isFollowing = false;
+    this.isPlaying = false;
+    this.drawnResult = undefined;
+  }
+
+  public stopCountdown(): void {
+    this.clearTimers();
+    this.secondsLeft = null;
+  }
+
+  /** True until the spin of an online table has been shown to the end. */
+  public get isPlayingSpin(): boolean {
+    return this.isPlaying;
+  }
+
+  /** Shows a spin of the online table. */
+  public playSpin(result: DrawnResult): void {
+    this.stopCountdown();
+    this.isPlaying = true;
+    this.drawnResult = result;
+    this.spin();
+  }
+
+  /** Shows the open bets of the online table and how long they stay open. */
+  public followBetting(closesIn: number | null): void {
+    this.stopCountdown();
+    this.isPlaying = false;
+    this.drawnResult = undefined;
+    if (closesIn === null) {
+      this.announceOpenTable();
+    } else {
+      this.followCountdown(closesIn);
+    }
+    this.events.changed();
+  }
+
+  private followCountdown(closesIn: number): void {
+    this.secondsLeft = Math.ceil(closesIn / 1000);
+    this.announceOpenTable();
+    if (closesIn <= 0) return;
+    const untilNextSecond = closesIn % 1000 || 1000;
+    this.schedule(() => this.followCountdown(closesIn - untilNextSecond), untilNextSecond);
   }
 
   private continueBetting(): void {
@@ -94,6 +157,7 @@ export class RoundController {
 
   /** Call after a human bet. The first one starts the countdown of the open table. */
   public humanBetPlaced(): void {
+    if (this.isFollowing) return;
     if (this.engine.config.turnMode === 'simultaneous') this.startCountdown();
   }
 
@@ -130,7 +194,7 @@ export class RoundController {
   }
 
   private lockBets(): void {
-    const winningPocket = this.engine.lockBetsAndDrawPocket();
+    const winningPocket = this.engine.lockBetsAndDrawPocket(this.drawnResult);
     const flight = this.events.ballPlanned(winningPocket);
     this.events.announce('No more bets');
     const { luckyNumbers } = this.engine;
@@ -165,6 +229,11 @@ export class RoundController {
     const seconds = this.events.settled(anyWinners);
     this.events.changed();
     this.schedule(() => {
+      if (this.isFollowing) {
+        this.isPlaying = false;
+        this.events.onlineSpinShown();
+        return;
+      }
       this.engine.cleanupRound();
       this.events.roundFinished();
       this.openBetting();

@@ -9,9 +9,8 @@ import {
 import { formatMoney } from '../format';
 import { BOT_STYLES, isBotStyle } from '../game/bots';
 import { MATCHES } from '../game/match';
+import { PLAYER_COLORS } from '../game/seats';
 import { createElement, getElement } from './dom';
-
-export const PLAYER_COLORS = ['#EAB308', '#38BDF8', '#F472B6', '#A78BFA'] as const;
 
 /** Styles of the bots on seats that were empty before. */
 const NEW_BOT_STYLES: readonly BotStyle[] = ['casual', 'cautious', 'highRoller', 'martingale'];
@@ -30,6 +29,8 @@ export interface SetupDialogEvents {
   /** Closed without applying. */
   cancelled: () => void;
   applied: (result: SetupResult) => void;
+  /** Closed to play online. */
+  onlinePicked: () => void;
 }
 
 function createPlayerRow(draft: PlayerSetup, idx: number): HTMLElement {
@@ -73,6 +74,7 @@ export function createSetupDialog(
   const form = getElement('setup-form', HTMLFormElement);
   const btnOpen = getElement('btn-setup', HTMLButtonElement);
   const btnClose = getElement('btn-close-setup', HTMLButtonElement);
+  const btnOnline = getElement('btn-play-online', HTMLButtonElement);
   const btnReset = getElement('btn-reset-bankrolls', HTMLButtonElement);
   const matchSelect = getElement('cfg-match', HTMLSelectElement);
   const matchHint = getElement('match-hint', HTMLElement);
@@ -201,6 +203,16 @@ export function createSetupDialog(
   const { signal } = listeners;
   btnOpen.addEventListener('click', open, { signal });
   btnClose.addEventListener('click', () => dialog.close(), { signal });
+  btnOnline.addEventListener(
+    'click',
+    () => {
+      dialog.close();
+      // Before the next dialog opens, because the close event comes later
+      handleClosed();
+      events.onlinePicked();
+    },
+    { signal }
+  );
   dialog.addEventListener('close', handleClosed, { signal });
   matchSelect.addEventListener('change', syncMatch, { signal });
   variantSelect.addEventListener('change', syncVariant, { signal });

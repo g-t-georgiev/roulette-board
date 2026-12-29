@@ -78,6 +78,13 @@ description: Complete specification for Roulette including table architecture, v
   - Once all players confirm, the Croupier initiates the spin.
 - **Mode B: Simultaneous Open Table:** All players place bets concurrently before a countdown timer reaches `0`.
 
+### Online Tables
+
+- Always Mode B, with 1 to 4 humans and no bots. The table has the rules and limits of the player who opened it, and everyone starts with `$1,000`.
+- The first bet starts a countdown of 20 seconds for everyone. The wheel spins earlier when every connected player is ready. A changed bet takes back `Ready`.
+- The server draws the number. Each screen shows the same result with its own throw. The next round opens when all screens are done, or after 30 seconds.
+- A player who loses the connection keeps the seat, until someone else needs it. A player without money starts again with `$1,000`.
+
 ### Challenges & Tournament
 
 - Everyone starts with `$1,000`. A spin counts when its bets are paid.

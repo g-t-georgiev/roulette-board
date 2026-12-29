@@ -26,6 +26,19 @@
           <button id="btn-statistics" type="button" class="btn-secondary">Statistics</button>
           <button id="btn-settings" type="button" class="btn-secondary">Settings</button>
           <button id="btn-setup" type="button" class="btn-primary">Table Setup</button>
+          <button
+            id="btn-react"
+            type="button"
+            class="btn-secondary"
+            aria-controls="reaction-menu"
+            hidden
+          >
+            React
+          </button>
+          <button id="btn-online-table" type="button" class="btn-secondary" hidden>
+            Online Table
+          </button>
+          <div id="reaction-menu" class="reaction-menu" hidden></div>
         </div>
       </header>
 
@@ -199,6 +212,58 @@
       </div>
     </dialog>
 
+    <dialog id="online-dialog" class="setup-dialog" aria-labelledby="online-title">
+      <div class="setup-header">
+        <h2 id="online-title">Online Table</h2>
+        <button id="btn-close-online" type="button" class="btn-secondary">Close</button>
+      </div>
+      <form id="online-form" class="statistics-content">
+        <label class="field-group">
+          <span class="field-label">Your Name</span>
+          <input id="online-name" class="field-input" type="text" autocomplete="nickname" />
+        </label>
+        <div class="field-group">
+          <label class="field-label" for="online-code">Code of a Table</label>
+          <div class="saved-bets-row">
+            <input
+              id="online-code"
+              class="field-input code-input"
+              type="text"
+              maxlength="8"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+            />
+            <button id="btn-join-table" type="submit" class="btn-primary">Join Table</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <button id="btn-create-table" type="button" class="btn-secondary">
+            Open a New Table
+          </button>
+          <span class="field-label">
+            It has the rules and limits of your own table, and everyone starts with $1,000 of play
+            money.
+          </span>
+        </div>
+        <p id="online-status" class="online-status" aria-live="polite"></p>
+      </form>
+      <div id="online-table" class="statistics-content" hidden>
+        <p class="field-label">Up to four players can join with this code or link.</p>
+        <p id="online-table-code" class="table-code"></p>
+        <div class="saved-bets-row">
+          <input
+            id="online-invite"
+            class="field-input"
+            type="text"
+            readonly
+            aria-label="Invite link"
+          />
+          <button id="btn-copy-invite" type="button" class="btn-primary">Copy Link</button>
+        </div>
+        <button id="btn-leave-table" type="button" class="btn-secondary">Leave Table</button>
+      </div>
+    </dialog>
     <dialog id="match-dialog" class="setup-dialog" aria-labelledby="match-title">
       <div class="setup-header">
         <h2 id="match-title"></h2>
@@ -215,6 +280,7 @@
       <form method="dialog" class="setup-form" id="setup-form">
         <div class="setup-header">
           <h2 id="setup-dialog-title">Table Rules &amp; Players</h2>
+          <button id="btn-play-online" type="button" class="btn-secondary">Play Online</button>
           <button id="btn-close-setup" type="button" class="btn-secondary">Close</button>
         </div>
 
