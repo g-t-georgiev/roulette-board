@@ -10,6 +10,7 @@ export interface HudActions {
   rebet: () => void;
   confirm: () => void;
   spin: () => void;
+  skipSpin: () => void;
   selectChip: (value: number) => void;
   selectSeat: (playerId: string) => void;
 }
@@ -38,6 +39,7 @@ export function createHud(
   const btnRebet = getElement('btn-rebet', HTMLButtonElement);
   const btnConfirm = getElement('btn-confirm', HTMLButtonElement);
   const btnSpin = getElement('btn-spin', HTMLButtonElement);
+  const btnSkip = getElement('btn-skip', HTMLButtonElement);
 
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -47,6 +49,7 @@ export function createHud(
   btnRebet.addEventListener('click', actions.rebet, { signal });
   btnConfirm.addEventListener('click', actions.confirm, { signal });
   btnSpin.addEventListener('click', actions.spin, { signal });
+  btnSkip.addEventListener('click', actions.skipSpin, { signal });
 
   const chipButtons = CHIP_DENOMINATIONS.map((value) => {
     const btn = createElement('button', 'chip-btn', createElement('span', '', String(value)));
@@ -161,9 +164,13 @@ export function createHud(
       btnSetup.disabled = !bettingOpen;
 
       // Turns end with Confirm, and the last one spins the wheel. The open table has no turns.
-      btnConfirm.style.display = isSequential ? '' : 'none';
+      const isSpinning = ['SPIN_INITIATED', 'NO_MORE_BETS', 'BALL_DROP_AND_SETTLE'].includes(
+        engine.roundState
+      );
+      btnSkip.style.display = isSpinning ? '' : 'none';
+      btnConfirm.style.display = isSequential && !isSpinning ? '' : 'none';
       btnConfirm.disabled = !canBet;
-      btnSpin.style.display = isSequential ? 'none' : '';
+      btnSpin.style.display = isSequential || isSpinning ? 'none' : '';
       btnSpin.disabled = !bettingOpen || engine.bets.length === 0;
     },
     setFeedback: (message, tone = 'neutral') => {

@@ -111,6 +111,7 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     document.body.innerHTML = loadBodyFromIndexHtml();
 
     originalGetContextDescriptor = Object.getOwnPropertyDescriptor(
@@ -244,7 +245,7 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
     getEl('btn-confirm', HTMLButtonElement).click();
 
     // Advance spin while ticking canvas animation frames across every state
-    for (let t = 0; t < 14; t += 1) {
+    for (let t = 0; t < 50; t += 1) {
       vi.advanceTimersByTime(500);
       stepRenderFrames(2);
     }
@@ -304,7 +305,7 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
 
     // Spin Wheel -> settles on '00'
     getEl('btn-spin', HTMLButtonElement).click();
-    for (let t = 0; t < 14; t += 1) {
+    for (let t = 0; t < 50; t += 1) {
       vi.advanceTimersByTime(500);
       stepRenderFrames(2);
     }

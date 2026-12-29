@@ -1,4 +1,5 @@
 import { type Player, type PocketValue, type RouletteGameEngine } from '../engine/rouletteEngine';
+import { type FlightTimes } from '../wheel/wheel';
 import { placeBotBets } from './bots';
 import { describePocket, describeResults } from './roundText';
 
@@ -12,8 +13,14 @@ export interface RoundEvents {
   changed: () => void;
   botBetPlaced: () => void;
   spinStarted: () => void;
-  ballDropped: (winningPocket: PocketValue) => void;
-  settled: (anyWinners: boolean) => void;
+  /** The result is drawn. Returns how long the ball takes to get there. */
+  ballPlanned: (winningPocket: PocketValue) => FlightTimes;
+  /** The ball rests in the pocket. Not called when the spin is skipped. */
+  ballSettled: (winningPocket: PocketValue) => void;
+  /** The player does not want to wait for the ball. */
+  spinSkipped: () => void;
+  /** Bets are paid. Returns how many seconds the croupier needs to move the chips. */
+  settled: (anyWinners: boolean) => number;
 }
 
 /** Time to bet at the open table, counted from the first human bet. */
@@ -24,10 +31,8 @@ const DELAY = {
   botConfirms: 650,
   openTableBot: 450,
   noMoreBets: 550,
-  ballDrop: 1150,
-  dolly: 1750,
+  dolly: 1300,
   payout: 1250,
-  cleanup: 1900,
 } as const;
 
 /** Runs turns, bots, the betting countdown, and the timed steps of a spin. */
@@ -105,23 +110,41 @@ export class RoundController {
     this.schedule(() => this.lockBets(), DELAY.noMoreBets);
   }
 
+  /** Goes straight to the result. The number is still drawn the normal way. */
+  public skipSpin(): void {
+    if (!this.canSkipSpin) return;
+    this.clearTimers();
+    if (this.engine.roundState === 'SPIN_INITIATED') this.lockBets();
+    this.clearTimers();
+    if (this.engine.roundState === 'NO_MORE_BETS') this.engine.beginBallDrop();
+    this.events.spinSkipped();
+    this.placeDolly();
+  }
+
+  public get canSkipSpin(): boolean {
+    return ['SPIN_INITIATED', 'NO_MORE_BETS', 'BALL_DROP_AND_SETTLE'].includes(
+      this.engine.roundState
+    );
+  }
+
   private lockBets(): void {
     const winningPocket = this.engine.lockBetsAndDrawPocket();
+    const flight = this.events.ballPlanned(winningPocket);
     this.events.announce('No more bets');
     this.events.changed();
-    this.schedule(() => this.dropBall(winningPocket), DELAY.ballDrop);
+    this.schedule(() => {
+      this.engine.beginBallDrop();
+      this.events.changed();
+    }, flight.drop * 1000);
+    this.schedule(() => {
+      this.events.announce(describePocket(winningPocket));
+      this.events.ballSettled(winningPocket);
+      this.schedule(() => this.placeDolly(), DELAY.dolly);
+    }, flight.settle * 1000);
   }
 
-  private dropBall(winningPocket: PocketValue): void {
-    this.engine.beginBallDrop();
-    this.events.ballDropped(winningPocket);
-    this.events.changed();
-    this.schedule(() => this.placeDolly(winningPocket), DELAY.dolly);
-  }
-
-  private placeDolly(winningPocket: PocketValue): void {
-    this.engine.placeDolly();
-    const result = describePocket(winningPocket);
+  private placeDolly(): void {
+    const result = describePocket(this.engine.placeDolly());
     this.events.announce(result);
     this.events.feedback(`Winning number: ${result}`);
     this.events.changed();
@@ -135,12 +158,12 @@ export class RoundController {
       describeResults(this.engine.players, summary),
       anyWinners ? 'win' : 'neutral'
     );
-    this.events.settled(anyWinners);
+    const seconds = this.events.settled(anyWinners);
     this.events.changed();
     this.schedule(() => {
       this.engine.cleanupRound();
       this.openBetting();
-    }, DELAY.cleanup);
+    }, seconds * 1000);
   }
 
   // --- Sequential turns ---
