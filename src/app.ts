@@ -14,13 +14,17 @@ import { formatMoney } from './format';
 import { RoundController } from './game/roundController';
 import { describePocket } from './game/roundText';
 import { loadTable, saveTable } from './game/savedTable';
+import { loadSettings, storeSettings } from './game/settings';
 import { getElement } from './ui/dom';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
 import { createRacetrack } from './ui/racetrack';
 import { createSavedBetsDialog } from './ui/savedBetsDialog';
+import { createSettingsDialog } from './ui/settingsDialog';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
 import { Wheel } from './wheel/wheel';
+
+const FAST_SPIN_RATE = 1.8;
 
 export interface MountedRouletteApp {
   engine: RouletteGameEngine;
@@ -59,7 +63,7 @@ export function mountRouletteApp(options?: {
   const engine = createEngine(options?.rng);
   let selectedChipValue: number = CHIP_DENOMINATIONS[1];
   let announcement = '';
-  let isSetupOpen = false;
+  let isDialogOpen = false;
 
   const canvas = getElement('roulette-canvas', HTMLCanvasElement);
   const btnSound = getElement('btn-sound', HTMLButtonElement);
@@ -128,6 +132,16 @@ export function mountRouletteApp(options?: {
     }
   );
 
+  const settings = loadSettings();
+  function applySettings(): void {
+    soundEngine.volume = settings.volume;
+    soundEngine.hasVoice = settings.voice;
+    wheel.spinRate = settings.fastSpin ? FAST_SPIN_RATE : 1;
+    renderer.reduceMotion = settings.reduceMotion;
+    renderer.felt = settings.felt;
+  }
+  applySettings();
+
   const round = new RoundController(engine, {
     announce: (text) => {
       announcement = text;
@@ -165,11 +179,11 @@ export function mountRouletteApp(options?: {
 
   const destroySetup = createSetupDialog(engine, {
     opened: () => {
-      isSetupOpen = true;
+      isDialogOpen = true;
       syncPause();
     },
     cancelled: () => {
-      isSetupOpen = false;
+      isDialogOpen = false;
       syncPause();
     },
     applied: ({ config, players }) => {
@@ -179,9 +193,29 @@ export function mountRouletteApp(options?: {
       engine.setPlayers(players);
       saveTable(engine);
       hud.setFeedback('Table updated.');
-      isSetupOpen = false;
+      isDialogOpen = false;
       round.openBetting();
       syncPause();
+    },
+  });
+
+  const destroySettings = createSettingsDialog(engine, settings, {
+    opened: () => {
+      isDialogOpen = true;
+      syncPause();
+    },
+    closed: () => {
+      isDialogOpen = false;
+      syncPause();
+    },
+    changed: () => {
+      applySettings();
+      storeSettings(settings);
+    },
+    limitsChanged: (limits) => {
+      engine.updateConfig(limits);
+      saveTable(engine);
+      hud.sync();
     },
   });
 
@@ -239,9 +273,9 @@ export function mountRouletteApp(options?: {
     return true;
   }
 
-  /** The game waits while the setup or the rotate prompt covers it. */
+  /** The game waits while a menu or the rotate prompt covers it. */
   function syncPause(): void {
-    if (isSetupOpen || landscape.isBlocked()) {
+    if (isDialogOpen || landscape.isBlocked()) {
       round.pause();
     } else {
       round.resume();
@@ -266,6 +300,7 @@ export function mountRouletteApp(options?: {
       round.destroy();
       renderer.destroy();
       destroySetup();
+      destroySettings();
       landscape.destroy();
       hud.destroy();
       racetrack.destroy();

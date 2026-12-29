@@ -13,6 +13,7 @@ import {
 import { type Wheel } from '../wheel/wheel';
 import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
 import { formatMoney } from '../format';
+import { type Felt } from '../game/settings';
 import { buildStacks, type ChipStack } from './chipStacks';
 import {
   COLLECT_SECONDS,
@@ -94,6 +95,13 @@ const CLOSE_UP_LEAD = 1.2;
 /** Spins needed before the hot and cold numbers mean anything. */
 const MIN_SPINS_FOR_STATS = 10;
 
+/** From the middle of the table to its edge. */
+const FELT_COLORS: Record<Felt, readonly [string, string, string]> = {
+  green: ['#146c43', '#0f5132', '#093822'],
+  blue: ['#1f5490', '#163d6b', '#0c2545'],
+  burgundy: ['#7a2138', '#5a1628', '#380b17'],
+};
+
 interface BallTrailPoint {
   x: number;
   y: number;
@@ -130,7 +138,9 @@ export class RouletteCanvasRenderer {
   private closeUp = 0;
   /** 0 to 1 while the winning number pops up on the wheel. */
   private resultPop = 0;
-  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  /** Keeps the camera still. */
+  public reduceMotion = false;
+  public felt: Felt = 'green';
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -370,7 +380,7 @@ export class RouletteCanvasRenderer {
     const isLanding =
       snap.roundState === 'BALL_DROP_AND_SETTLE' ||
       (this.wheel.timeToDrop ?? Infinity) < CLOSE_UP_LEAD;
-    const cameraStep = isLanding && !this.reducedMotion.matches ? dt / 1.1 : -dt / 0.7;
+    const cameraStep = isLanding && !this.reduceMotion ? dt / 1.1 : -dt / 0.7;
     this.closeUp = Math.min(1, Math.max(0, this.closeUp + cameraStep));
     this.resultPop = this.isResultShown(snap) ? Math.min(1, this.resultPop + dt * 3) : 0;
     this.updateChips(snap, dt);
@@ -521,9 +531,10 @@ export class RouletteCanvasRenderer {
       canvasH * 0.5,
       canvasW * 0.68
     );
-    feltGrad.addColorStop(0, '#146c43');
-    feltGrad.addColorStop(0.65, '#0f5132');
-    feltGrad.addColorStop(1, '#093822');
+    const [light, middle, dark] = FELT_COLORS[this.felt];
+    feltGrad.addColorStop(0, light);
+    feltGrad.addColorStop(0.65, middle);
+    feltGrad.addColorStop(1, dark);
     ctx.fillStyle = feltGrad;
     this.roundRect(ctx, 20, 20, canvasW - 40, canvasH - 40, 20);
     ctx.fill();
@@ -988,7 +999,7 @@ export class RouletteCanvasRenderer {
         w: colBoxW,
         h: cellH,
       };
-      ctx.fillStyle = 'rgba(15, 81, 50, 0.6)';
+      ctx.fillStyle = FELT_COLORS[this.felt][1];
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
       ctx.lineWidth = 2;
@@ -1006,7 +1017,7 @@ export class RouletteCanvasRenderer {
     for (let d = 0; d < 3; d++) {
       const w = cellW * 4;
       const r = { x: gridLeft + d * w, y: gridBottom, w, h: outsideRowH };
-      ctx.fillStyle = 'rgba(15, 81, 50, 0.6)';
+      ctx.fillStyle = FELT_COLORS[this.felt][1];
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
       ctx.lineWidth = 2;
@@ -1024,7 +1035,7 @@ export class RouletteCanvasRenderer {
     for (let i = 0; i < 6; i++) {
       const w = cellW * 2;
       const r = { x: gridLeft + i * w, y: gridBottom + outsideRowH, w, h: outsideRowH };
-      ctx.fillStyle = 'rgba(15, 81, 50, 0.6)';
+      ctx.fillStyle = FELT_COLORS[this.felt][1];
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
       ctx.lineWidth = 2;

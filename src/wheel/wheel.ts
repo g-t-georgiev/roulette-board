@@ -48,12 +48,31 @@ export class Wheel {
   private flightStart = 0;
   private nextHit = 0;
 
-  /** `now` returns seconds. */
+  /** How much faster than real time the next spins run. */
+  public spinRate = 1;
+  private rate = 1;
+  private clockStart: number;
+  private simStart: number;
+
+  /** `clock` returns seconds. */
   constructor(
-    private readonly now: () => number = () => performance.now() / 1000,
+    private readonly clock: () => number = () => performance.now() / 1000,
     private readonly random: () => number = Math.random
   ) {
-    this.simTime = now();
+    this.clockStart = clock();
+    this.simStart = this.clockStart;
+    this.simTime = this.clockStart;
+  }
+
+  /** The time of the simulation. It runs faster than the clock during a fast spin. */
+  private now(): number {
+    return this.simStart + (this.clock() - this.clockStart) * this.rate;
+  }
+
+  private setRate(rate: number): void {
+    this.simStart = this.now();
+    this.clockStart = this.clock();
+    this.rate = rate;
   }
 
   /** Moves everything to the current time and returns the ball hits since the last call. */
@@ -99,6 +118,7 @@ export class Wheel {
   /** Spins the head, keeping its direction, and throws the ball the other way. */
   public launch(): void {
     this.advance();
+    this.setRate(this.spinRate);
     this.isHeld = false;
     const direction = Math.sign(this.headSpeed || 1);
     const speed = Math.min(MAX_SPIN_SPEED, Math.max(MIN_SPIN_SPEED, Math.abs(this.headSpeed)));
@@ -128,7 +148,8 @@ export class Wheel {
     this.flight = planFlight(start, pocketIndex, pocketCount, this.random);
     this.flightStart = this.simTime;
     this.nextHit = 0;
-    return { drop: this.flight.dropTime, settle: this.flight.settleTime };
+    const { dropTime, settleTime } = this.flight;
+    return { drop: dropTime / this.rate, settle: settleTime / this.rate };
   }
 
   /** Turns per second while the ball rolls on the fixed part of the wheel, otherwise 0. */
@@ -140,7 +161,7 @@ export class Wheel {
 
   /** Seconds until the ball leaves the track, negative after that. Null without a planned flight. */
   public get timeToDrop(): number | null {
-    return this.flight ? this.flightStart + this.flight.dropTime - this.now() : null;
+    return this.flight ? (this.flightStart + this.flight.dropTime - this.now()) / this.rate : null;
   }
 
   /** Jumps to the end of the planned flight. */
@@ -149,6 +170,7 @@ export class Wheel {
   }
 
   public hideBall(): void {
+    this.setRate(1);
     this.flight = null;
     this.ballState = 'hidden';
   }
@@ -199,6 +221,7 @@ export class Wheel {
       this.headBase = flight.end.headAngle;
       this.ballBase = flight.end.ballAngle;
       this.simTime = Math.min(this.now(), this.flightStart + flight.settleTime);
+      this.setRate(1);
       this.ballState = 'resting';
       this.flight = null;
     }

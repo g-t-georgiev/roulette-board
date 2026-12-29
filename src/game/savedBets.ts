@@ -4,6 +4,7 @@ import {
   type RouletteGameEngine,
   type WheelVariant,
 } from '../engine/rouletteEngine';
+import { isRecord, readStored, writeStored } from './storage';
 
 const STORAGE_KEY = 'roulette-board:saved-bets';
 export const MAX_SAVED_BETS = 12;
@@ -14,10 +15,6 @@ export interface SavedBets {
   /** The American table has other bets around the zeros. */
   variant: WheelVariant;
   bets: { spot: string; stake: number }[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function parseBet(value: unknown): SavedBets['bets'][number] | null {
@@ -41,24 +38,16 @@ function parseSavedBets(value: unknown): SavedBets | null {
 
 /** Skips entries that cannot be read. */
 export function loadSavedBets(): SavedBets[] {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]');
-    if (!Array.isArray(stored)) return [];
-    return stored
-      .map(parseSavedBets)
-      .filter((entry) => entry !== null)
-      .slice(0, MAX_SAVED_BETS);
-  } catch {
-    return [];
-  }
+  const stored = readStored(STORAGE_KEY);
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .map(parseSavedBets)
+    .filter((entry) => entry !== null)
+    .slice(0, MAX_SAVED_BETS);
 }
 
 export function storeSavedBets(list: readonly SavedBets[]): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // Storage is full or blocked. The list lives until the page closes.
-  }
+  writeStored(STORAGE_KEY, list);
 }
 
 /** The bets of the active player, with one entry for each spot. */

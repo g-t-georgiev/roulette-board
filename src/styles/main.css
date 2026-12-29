@@ -480,6 +480,22 @@ button:disabled {
   gap: 12px;
 }
 
+.settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 20px;
+  margin-top: 18px;
+}
+
+.settings-grid input {
+  accent-color: var(--accent-emerald);
+}
+
+.settings-grid input[type='range'] {
+  flex: 1;
+  min-height: 38px;
+}
+
 /* Setup Dialog */
 .setup-dialog {
   margin: auto;

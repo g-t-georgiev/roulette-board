@@ -31,7 +31,7 @@ export function placeBotBets(engine: RouletteGameEngine, bot: Player): number {
       playerId: bot.id,
       type: pick.type,
       coveredNumbers: pick.coveredNumbers,
-      stake: Math.min(maxStake, bot.balance),
+      stake: Math.min(Math.max(maxStake, engine.config.tableMin), bot.balance),
       label: pick.label,
       hotspotId: pick.id,
     });
