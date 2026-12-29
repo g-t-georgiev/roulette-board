@@ -115,6 +115,7 @@ const GOLDEN_PAYOUT_RATIOS: Readonly<Record<BetType, number>> = {
   split: 17,
   street: 11,
   trio: 11,
+  first_four: 8,
   corner: 8,
   basket: 6,
   six_line: 5,
@@ -184,11 +185,12 @@ describe('Golden Rules: Official European & American Roulette Invariants', () =>
     expect(DOZEN_NUMBERS[2]).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
   });
 
-  it('produces exact golden hotspot counts per bet type for European (156) and American (158)', () => {
+  it('produces exact golden hotspot counts per bet type for European (157) and American (161)', () => {
     expect(countHotspotsByType('european')).toEqual({
       straight: 37,
       split: 60, // 3 zero splits + 24 vertical + 33 horizontal
       trio: 2, // [0,1,2] & [0,2,3]
+      first_four: 1, // [0,1,2,3]
       street: 12,
       corner: 22,
       six_line: 11,
@@ -204,7 +206,8 @@ describe('Golden Rules: Official European & American Roulette Invariants', () =>
 
     expect(countHotspotsByType('american')).toEqual({
       straight: 38,
-      split: 62, // 1 (0-00) + 4 (0-2, 0-3, 00-1, 00-2) + 24 vertical + 33 horizontal
+      split: 62, // 1 (0-00) + 4 (0-1, 0-2, 00-2, 00-3) + 24 vertical + 33 horizontal
+      trio: 3, // [0,1,2], [0,'00',2] & ['00',2,3]
       basket: 1, // [0,'00',1,2,3]
       street: 12,
       corner: 22,
@@ -301,10 +304,10 @@ describe('Golden Rules: Official European & American Roulette Invariants', () =>
     expect(zeroEu.x + zeroEu.w).toBe(cell1.x);
     expect(zeroEu.h).toBe(TABLE_METRICS.cellH * 3);
 
-    // American 0 (top) and 00 (bottom) split the zero column cleanly
+    // American 00 (top) and 0 (bottom) split the zero column cleanly
     const zeroUs = getPocketCellRect(0, 'american');
     const doubleZeroUs = getPocketCellRect('00', 'american');
-    expect(zeroUs.y + zeroUs.h).toBe(doubleZeroUs.y);
+    expect(doubleZeroUs.y + doubleZeroUs.h).toBe(zeroUs.y);
     expect(zeroUs.h + doubleZeroUs.h).toBe(TABLE_METRICS.cellH * 3);
 
     // 1st 12 / 2nd 12 / 3rd 12 boxes align with columns 1..4, 5..8, 9..12

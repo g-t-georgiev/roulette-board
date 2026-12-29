@@ -1,9 +1,0 @@
-@media screen and (max-width: 600px) {
-
-    :host {
-        --app-container-justify-content: space-around;
-        --app-container-col-gap: 0;
-        --app-container-row-gap: 3rem;
-    }
-
-}

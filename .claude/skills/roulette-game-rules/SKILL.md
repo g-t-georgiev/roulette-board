@@ -112,7 +112,4 @@ description: Complete specification for Roulette including table architecture, v
 
 ## 5. Additional Notes
 
-- The code does not match this specification yet in two places. Remove this note when it does:
-  - The engine, table geometry, and tests have `0` on top and `00` at the bottom, with splits `0-2`, `0-3`, `00-1`, `00-2`.
-  - The American Trio bets and First Four are missing.
 - Notice that in the standard horizontal casino table layout above, rows and columns visually transpose compared to a vertical list (1, 2, 3 runs bottom-to-top vertically, while 1, 4, 7... runs left-to-right horizontally). Be careful not to draw the grid sideways or misaligning the 1st 12 / 2nd 12 / 3rd 12 boxes underneath!

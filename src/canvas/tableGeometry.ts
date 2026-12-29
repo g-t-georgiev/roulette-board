@@ -70,18 +70,18 @@ export function getPocketCellRect(pocket: PocketValue, variant: WheelVariant): R
     if (variant === 'european') {
       return { x: feltOrigin.x, y: feltOrigin.y, w: zeroWidth, h: cellH * 3 };
     }
-    // American: 0 sits in top half of zero column
-    return { x: feltOrigin.x, y: feltOrigin.y, w: zeroWidth, h: (cellH * 3) / 2 };
-  }
-
-  if (pocket === '00') {
-    // American: 00 sits in bottom half of zero column
+    // American: 0 sits in the bottom half of the zero column, next to 1 and 2
     return {
       x: feltOrigin.x,
       y: feltOrigin.y + (cellH * 3) / 2,
       w: zeroWidth,
       h: (cellH * 3) / 2,
     };
+  }
+
+  if (pocket === '00') {
+    // American: 00 sits in the top half, next to 2 and 3
+    return { x: feltOrigin.x, y: feltOrigin.y, w: zeroWidth, h: (cellH * 3) / 2 };
   }
 
   const { streetIndex, rowIndex } = getGridPosition(pocket);
@@ -140,7 +140,7 @@ export function buildCanvasHotspots(variant: WheelVariant): CanvasHotspot[] {
           const rect = getPocketCellRect(num, variant);
           let y = rect.y + rect.h / 2;
           if (variant === 'american' && num === 2) {
-            y = isZero ? rect.y + rect.h * 0.28 : rect.y + rect.h * 0.72;
+            y = isZero ? rect.y + rect.h * 0.72 : rect.y + rect.h * 0.28;
           }
           hotspots.push({
             def,
@@ -203,9 +203,9 @@ export function buildCanvasHotspots(variant: WheelVariant): CanvasHotspot[] {
     }
 
     if (def.type === 'trio') {
-      // European: [0, 1, 2] or [0, 2, 3]
-      const has3 = def.coveredNumbers.includes(3);
-      const y = has3 ? feltOrigin.y + cellH : feltOrigin.y + cellH * 2;
+      // On the line between 2 and 3, between 1 and 2, or where 0 and 00 meet
+      const row = def.coveredNumbers.includes(3) ? 1 : def.coveredNumbers.includes(1) ? 2 : 1.5;
+      const y = feltOrigin.y + cellH * row;
       hotspots.push({
         def,
         x: gridLeft,
@@ -216,8 +216,8 @@ export function buildCanvasHotspots(variant: WheelVariant): CanvasHotspot[] {
       continue;
     }
 
-    if (def.type === 'basket') {
-      // American: [0, '00', 1, 2, 3] at the bottom-left junction between 00 and 1
+    if (def.type === 'basket' || def.type === 'first_four') {
+      // Bottom-left corner of the grid, where 0 and 1 meet
       hotspots.push({
         def,
         x: gridLeft,
@@ -337,5 +337,49 @@ export function hitTestHotspots(
     }
   }
 
+  return best;
+}
+
+/**
+ * Converts a pointer position to table coordinates. The table keeps its aspect ratio inside
+ * the canvas element (object-fit: contain), so there can be empty space on two sides.
+ */
+export function clientToTablePoint(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
+): { x: number; y: number } {
+  const { canvasW, canvasH } = TABLE_METRICS;
+  const scale = Math.min(rect.width / canvasW, rect.height / canvasH);
+  const offsetX = (rect.width - canvasW * scale) / 2;
+  const offsetY = (rect.height - canvasH * scale) / 2;
+  return {
+    x: (clientX - rect.left - offsetX) / scale,
+    y: (clientY - rect.top - offsetY) / scale,
+  };
+}
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
+
+/** Finds the closest bet spot in a direction, preferring spots straight ahead. */
+export function findNextHotspot(
+  from: CanvasHotspot,
+  direction: Direction,
+  hotspots: readonly CanvasHotspot[]
+): CanvasHotspot | null {
+  let best: CanvasHotspot | null = null;
+  let bestDistance = Infinity;
+  for (const h of hotspots) {
+    const dx = h.x - from.x;
+    const dy = h.y - from.y;
+    const ahead = { left: -dx, right: dx, up: -dy, down: dy }[direction];
+    const aside = Math.abs(direction === 'left' || direction === 'right' ? dy : dx);
+    if (ahead < 1) continue;
+    const distance = ahead + aside * 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = h;
+    }
+  }
   return best;
 }

@@ -1,0 +1,176 @@
+import { CHIP_DENOMINATIONS, type Player, type RouletteGameEngine } from '../engine/rouletteEngine';
+import { formatMoney } from '../format';
+import { type FeedbackTone } from '../game/roundController';
+import { createElement, getElement } from './dom';
+
+export interface HudActions {
+  undo: () => void;
+  clear: () => void;
+  double: () => void;
+  rebet: () => void;
+  confirm: () => void;
+  spin: () => void;
+  selectChip: (value: number) => void;
+  selectSeat: (playerId: string) => void;
+}
+
+export interface Hud {
+  /** Redraws seats, table rules, and button states from the engine. */
+  sync: () => void;
+  setFeedback: (message: string, tone?: FeedbackTone) => void;
+  destroy: () => void;
+}
+
+/** The controls and player seats around the canvas. */
+export function createHud(
+  engine: RouletteGameEngine,
+  selectedChip: number,
+  actions: HudActions
+): Hud {
+  const rulesSummary = getElement('table-rules-summary', HTMLElement);
+  const seatsStrip = getElement('seats-strip', HTMLElement);
+  const chipRack = getElement('chip-rack', HTMLElement);
+  const feedbackLine = getElement('feedback-line', HTMLElement);
+  const btnSetup = getElement('btn-setup', HTMLButtonElement);
+  const btnUndo = getElement('btn-undo', HTMLButtonElement);
+  const btnClear = getElement('btn-clear', HTMLButtonElement);
+  const btnDouble = getElement('btn-double', HTMLButtonElement);
+  const btnRebet = getElement('btn-rebet', HTMLButtonElement);
+  const btnConfirm = getElement('btn-confirm', HTMLButtonElement);
+  const btnSpin = getElement('btn-spin', HTMLButtonElement);
+
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  btnUndo.addEventListener('click', actions.undo, { signal });
+  btnClear.addEventListener('click', actions.clear, { signal });
+  btnDouble.addEventListener('click', actions.double, { signal });
+  btnRebet.addEventListener('click', actions.rebet, { signal });
+  btnConfirm.addEventListener('click', actions.confirm, { signal });
+  btnSpin.addEventListener('click', actions.spin, { signal });
+
+  const chipButtons = CHIP_DENOMINATIONS.map((value) => {
+    const btn = createElement('button', 'chip-btn', createElement('span', '', `$${value}`));
+    btn.type = 'button';
+    btn.dataset.value = String(value);
+    btn.setAttribute('aria-label', `$${value} chip`);
+    btn.addEventListener('click', () => {
+      markSelectedChip(value);
+      actions.selectChip(value);
+    });
+    return btn;
+  });
+  chipRack.replaceChildren(...chipButtons);
+  markSelectedChip(selectedChip);
+
+  function markSelectedChip(value: number): void {
+    chipButtons.forEach((btn) => {
+      const isSelected = btn.dataset.value === String(value);
+      btn.classList.toggle('is-selected', isSelected);
+      btn.setAttribute('aria-pressed', String(isSelected));
+    });
+  }
+
+  function getSeatStatus(player: Player, isActive: boolean): string {
+    if (engine.roundState !== 'BETTING_OPEN') return 'Locked';
+    if (player.confirmed) return 'Ready';
+    return isActive ? 'Active Turn' : 'Waiting';
+  }
+
+  function createSeatCard(player: Player, idx: number): HTMLElement {
+    const bettingOpen = engine.roundState === 'BETTING_OPEN';
+    const isActive = bettingOpen && idx === engine.activePlayerIndex;
+    const isSelectable = bettingOpen && engine.config.turnMode === 'simultaneous' && !player.isBot;
+
+    const swatch = createElement('span', 'seat-swatch');
+    swatch.style.background = player.color;
+    const status = getSeatStatus(player, isActive);
+    const card = createElement(
+      'div',
+      'seat-card',
+      createElement(
+        'div',
+        'seat-identity',
+        swatch,
+        createElement(
+          'div',
+          'seat-meta',
+          createElement('span', 'seat-name', player.name),
+          createElement('span', 'seat-status', player.isBot ? `Bot, ${status}` : status)
+        )
+      ),
+      createElement(
+        'div',
+        'seat-figures',
+        createElement('span', 'seat-balance', formatMoney(player.balance)),
+        createElement(
+          'span',
+          'seat-bet',
+          `Bet ${formatMoney(engine.getPlayerActiveStake(player.id))}`
+        )
+      )
+    );
+    card.classList.toggle('is-active', isActive);
+    card.classList.toggle('is-confirmed', player.confirmed);
+
+    if (isSelectable) {
+      card.classList.add('is-clickable');
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-pressed', String(isActive));
+      card.addEventListener('click', () => actions.selectSeat(player.id));
+      card.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        actions.selectSeat(player.id);
+      });
+    }
+    return card;
+  }
+
+  function syncSeats(): void {
+    // The cards are rebuilt, so keep keyboard focus on the same seat
+    const focusedIdx = Array.from(seatsStrip.children).findIndex(
+      (card) => card === document.activeElement
+    );
+    const cards = engine.players.map(createSeatCard);
+    seatsStrip.replaceChildren(...cards);
+    if (focusedIdx !== -1) cards[focusedIdx]?.focus();
+  }
+
+  return {
+    sync: () => {
+      const { variant, laPartage, turnMode, tableMin, tableMax } = engine.config;
+      rulesSummary.textContent = [
+        variant === 'european' ? 'European Single-Zero' : 'American Double-Zero',
+        ...(laPartage ? ['La Partage'] : []),
+        `Bets ${formatMoney(tableMin)} to ${formatMoney(tableMax)}`,
+        turnMode === 'sequential' ? 'Sequential Turns' : 'Simultaneous Table',
+      ].join(', ');
+
+      syncSeats();
+
+      const player = engine.activePlayer;
+      const bettingOpen = engine.roundState === 'BETTING_OPEN';
+      const isSequential = turnMode === 'sequential';
+      const canBet = bettingOpen && !player.isBot && !(isSequential && player.confirmed);
+      const hasBets = engine.getPlayerActiveStake(player.id) > 0;
+      btnUndo.disabled = !canBet || !hasBets;
+      btnClear.disabled = !canBet || !hasBets;
+      btnDouble.disabled = !canBet || !hasBets;
+      btnRebet.disabled = !canBet || player.lastRoundBets.length === 0;
+      btnSetup.disabled = !bettingOpen;
+
+      // Turns end with Confirm, and the last one spins the wheel. The open table has no turns.
+      btnConfirm.style.display = isSequential ? '' : 'none';
+      btnConfirm.disabled = !canBet;
+      btnSpin.style.display = isSequential ? 'none' : '';
+      btnSpin.disabled = !bettingOpen || engine.bets.length === 0;
+    },
+    setFeedback: (message, tone = 'neutral') => {
+      feedbackLine.textContent = message;
+      feedbackLine.classList.toggle('is-error', tone === 'error');
+      feedbackLine.classList.toggle('is-win', tone === 'win');
+    },
+    destroy: () => listeners.abort(),
+  };
+}
