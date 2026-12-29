@@ -208,7 +208,7 @@ describe('Betting Table 3x12 Grid Topology & Adjacencies (SKILL.md §3)', () => 
 describe('Payout Ratios & 0 / 00 Outside Bet Losses (SKILL.md §4 & §5)', () => {
   const euConfig: TableConfig = {
     variant: 'european',
-    laPartage: false,
+    zeroRule: 'none',
     tableMin: 1,
     tableMax: 1000,
     turnMode: 'sequential',
@@ -216,7 +216,7 @@ describe('Payout Ratios & 0 / 00 Outside Bet Losses (SKILL.md §4 & §5)', () =>
 
   const euLaPartageConfig: TableConfig = {
     ...euConfig,
-    laPartage: true,
+    zeroRule: 'laPartage',
   };
 
   const usConfig: TableConfig = {

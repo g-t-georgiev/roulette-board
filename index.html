@@ -223,9 +223,13 @@
             </select>
           </label>
 
-          <label class="field-checkbox" id="la-partage-row">
-            <input type="checkbox" id="cfg-la-partage" />
-            <span>Enable La Partage (50% refund on 0 for even-money bets)</span>
+          <label class="field-group">
+            <span class="field-label">Even-Money Bets on Zero</span>
+            <select id="cfg-zero-rule" class="field-input">
+              <option value="none">Lose</option>
+              <option value="laPartage">La Partage: half of the stake comes back</option>
+              <option value="enPrison">En Prison: the stake waits for the next spin</option>
+            </select>
           </label>
 
           <div class="field-group">

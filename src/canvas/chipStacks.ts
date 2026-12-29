@@ -3,9 +3,13 @@ import { type CanvasHotspot } from './tableGeometry';
 
 /** Distance between the chips of different players on the same spot. */
 const SHARED_SPOT_STEP = 13;
+const PRISON_SHIFT = 38;
 
 /** The chips of one player on one spot. */
 export interface ChipStack {
+  /** Different for every stack on the table. */
+  key: string;
+  imprisoned: boolean;
   hotspotId: string;
   playerId: string;
   playerColor: string;
@@ -45,22 +49,27 @@ export function buildStacks(
   const bySpot = new Map<string, ChipStack[]>();
   for (const bet of bets) {
     const hotspotId = getHotspotId(bet);
-    const key = `${hotspotId}::${bet.playerId}`;
+    const imprisoned = bet.imprisoned === true;
+    const key = `${hotspotId}::${bet.playerId}${imprisoned ? '::prison' : ''}`;
     let stack = stacks.get(key);
     if (!stack) {
       const hotspot = hotspots.find((h) => h.def.id === hotspotId);
       if (!hotspot) continue;
       stack = {
+        key,
+        imprisoned,
         hotspotId,
         playerId: bet.playerId,
         playerColor: players.find((p) => p.id === bet.playerId)?.color ?? '#eab308',
-        x: hotspot.x,
-        y: hotspot.y,
+        // Room for a new bet of the same player in the box
+        x: hotspot.x - (imprisoned ? PRISON_SHIFT : 0),
+        y: hotspot.y - (imprisoned ? 7 : 0),
         chips: [],
         total: 0,
       };
       stacks.set(key, stack);
-      bySpot.set(hotspotId, [...(bySpot.get(hotspotId) ?? []), stack]);
+      const spot = imprisoned ? `${hotspotId}::prison` : hotspotId;
+      bySpot.set(spot, [...(bySpot.get(spot) ?? []), stack]);
     }
     stack.chips.push(...breakIntoChips(bet.stake));
     stack.total += bet.stake;

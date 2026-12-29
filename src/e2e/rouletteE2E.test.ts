@@ -206,8 +206,8 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
 
     // 2. Enable La Partage and switch seat 2 to Human in Table Setup so both seats are user-controlled
     getEl('btn-setup', HTMLButtonElement).click();
-    const laPartageCheckbox = getEl('cfg-la-partage', HTMLInputElement);
-    laPartageCheckbox.checked = true;
+    const zeroRuleSelect = getEl('cfg-zero-rule', HTMLSelectElement);
+    zeroRuleSelect.value = 'laPartage';
 
     const roleSelects = document.querySelectorAll<HTMLSelectElement>('#player-config-list select');
     roleSelects[1].value = 'human';
@@ -265,8 +265,8 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
     variantSelect.value = 'american';
     variantSelect.dispatchEvent(new Event('change'));
     // Note: La Partage checkbox automatically disables and unchecks for American
-    expect(laPartageCheckbox.disabled).toBe(true);
-    expect(laPartageCheckbox.checked).toBe(false);
+    expect(zeroRuleSelect.disabled).toBe(true);
+    expect(zeroRuleSelect.value).toBe('none');
 
     const modeSelect = getEl('cfg-turn-mode', HTMLSelectElement);
     modeSelect.value = 'simultaneous';
@@ -280,7 +280,7 @@ describe('Roulette End-to-End Multi-Round User Journeys', () => {
     updatedRoles[2].dispatchEvent(new Event('change'));
 
     getEl('setup-form', HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
-    expect(mounted.engine.config.laPartage).toBe(false);
+    expect(mounted.engine.config.zeroRule).toBe('none');
     expect(mounted.engine.players).toHaveLength(3);
 
     // 5. Round 2 (American Simultaneous):

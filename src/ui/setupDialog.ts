@@ -3,13 +3,16 @@ import {
   type PlayerSetup,
   type RouletteGameEngine,
   type TableConfig,
+  type ZeroRule,
 } from '../engine/rouletteEngine';
 import { createElement, getElement } from './dom';
 
 export const PLAYER_COLORS = ['#EAB308', '#38BDF8', '#F472B6', '#A78BFA'] as const;
 
+const ZERO_RULES: readonly ZeroRule[] = ['none', 'laPartage', 'enPrison'];
+
 export interface SetupResult {
-  config: Pick<TableConfig, 'variant' | 'turnMode' | 'laPartage'>;
+  config: Pick<TableConfig, 'variant' | 'turnMode' | 'zeroRule'>;
   players: PlayerSetup[];
 }
 
@@ -59,8 +62,7 @@ export function createSetupDialog(
   const btnReset = getElement('btn-reset-bankrolls', HTMLButtonElement);
   const variantSelect = getElement('cfg-variant', HTMLSelectElement);
   const turnModeSelect = getElement('cfg-turn-mode', HTMLSelectElement);
-  const laPartageInput = getElement('cfg-la-partage', HTMLInputElement);
-  const laPartageRow = getElement('la-partage-row', HTMLElement);
+  const zeroRuleSelect = getElement('cfg-zero-rule', HTMLSelectElement);
   const seatCountControl = getElement('seat-count-control', HTMLElement);
   const playerList = getElement('player-config-list', HTMLElement);
   const seatCountButtons = Array.from(
@@ -81,7 +83,7 @@ export function createSetupDialog(
     btnReset.textContent = resetLabel;
     variantSelect.value = engine.config.variant;
     turnModeSelect.value = engine.config.turnMode;
-    laPartageInput.checked = engine.config.laPartage;
+    zeroRuleSelect.value = engine.config.zeroRule;
     seatCount = engine.players.length;
     drafts = PLAYER_COLORS.map((color, idx) => {
       const player = engine.players.at(idx);
@@ -107,9 +109,8 @@ export function createSetupDialog(
 
   function syncVariant(): void {
     const isAmerican = variantSelect.value === 'american';
-    laPartageInput.disabled = isAmerican;
-    if (isAmerican) laPartageInput.checked = false;
-    laPartageRow.classList.toggle('is-disabled', isAmerican);
+    zeroRuleSelect.disabled = isAmerican;
+    if (isAmerican) zeroRuleSelect.value = 'none';
   }
 
   function syncSeats(): void {
@@ -131,7 +132,9 @@ export function createSetupDialog(
       config: {
         variant,
         turnMode: turnModeSelect.value === 'simultaneous' ? 'simultaneous' : 'sequential',
-        laPartage: variant === 'european' && laPartageInput.checked,
+        zeroRule:
+          ZERO_RULES.find((rule) => variant === 'european' && rule === zeroRuleSelect.value) ??
+          'none',
       },
       players: drafts.slice(0, seatCount).map(({ id, name, color, isBot }) => ({
         id,

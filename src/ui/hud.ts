@@ -176,10 +176,10 @@ export function createHud(
 
   return {
     sync: () => {
-      const { variant, laPartage, turnMode, tableMin, tableMax } = engine.config;
+      const { variant, zeroRule, turnMode, tableMin, tableMax } = engine.config;
       rulesSummary.textContent = [
         variant === 'european' ? 'European Single-Zero' : 'American Double-Zero',
-        ...(laPartage ? ['La Partage'] : []),
+        ...{ none: [], laPartage: ['La Partage'], enPrison: ['En Prison'] }[zeroRule],
         `Bets ${formatMoney(tableMin)} to ${formatMoney(tableMax)}`,
         turnMode === 'sequential' ? 'Sequential Turns' : 'Simultaneous Table',
       ].join(', ');
@@ -190,7 +190,7 @@ export function createHud(
       const bettingOpen = engine.roundState === 'BETTING_OPEN';
       const isSequential = turnMode === 'sequential';
       const canBet = engine.canHumanBet;
-      const hasBets = engine.getPlayerActiveStake(player.id) > 0;
+      const hasBets = engine.getOpenStake(player.id) > 0;
       btnUndo.disabled = !canBet || !hasBets;
       btnUndoRacetrack.disabled = btnUndo.disabled;
       btnClear.disabled = !canBet || !hasBets;
