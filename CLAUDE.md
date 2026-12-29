@@ -31,10 +31,11 @@ Workflow:
 - `src/engine/`: rules, bets, turns, and settlement. Keep it free of DOM and UI dependencies.
 - `src/canvas/`: table drawing, wheel and ball animation, and bet hotspot geometry.
 - `src/audio/`: synthesized sound effects.
-- `src/app.ts`: connects the engine, canvas, sound, and the HUD in `index.html`. It also runs the bots and the round timers.
+- `src/game/`: round flow with its timers, bots, result texts, and the saved table. It reports to the screen through callbacks and never touches the DOM.
+- `src/ui/`: the HUD around the table and the setup dialog. The markup is in `index.html`.
+- `src/app.ts`: connects all of the above.
 - `src/integration/`, `src/e2e/`: tests of the mounted app. Unit, golden, and regression tests sit next to the code they cover.
 - `scripts/`: builds the GitHub Pages site with one build per branch.
-- `app/`, `utils/`, `assets/`, `main.js`: the old web component version. Nothing in `src/` uses it.
 
 ## Vite+
 

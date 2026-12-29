@@ -16,15 +16,7 @@ export default defineConfig({
     '*': 'vp check --fix',
   },
   fmt: {
-    ignorePatterns: [
-      'dist/**',
-      '_site/**',
-      '.gh-pages-worktrees/**',
-      'app/**',
-      'assets/**',
-      'utils/**',
-      'public/**',
-    ],
+    ignorePatterns: ['dist/**', '_site/**', '.gh-pages-worktrees/**', 'public/**'],
     singleQuote: true,
     semi: true,
     tabWidth: 2,
@@ -33,15 +25,7 @@ export default defineConfig({
     sortPackageJson: false,
   },
   lint: {
-    ignorePatterns: [
-      'dist/**',
-      '_site/**',
-      '.gh-pages-worktrees/**',
-      'app/**',
-      'assets/**',
-      'utils/**',
-      'public/**',
-    ],
+    ignorePatterns: ['dist/**', '_site/**', '.gh-pages-worktrees/**', 'public/**'],
     plugins: ['typescript', 'unicorn', 'oxc'],
     categories: {
       correctness: 'error',
