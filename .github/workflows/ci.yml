@@ -9,13 +9,21 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the run of the old commit. Edits to the pull request text get their own
+# group and wait for each other: they run on the same commit as the push, so a cancelled run
+# would leave a failed CI result on it.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event.action == 'edited' && 'edited' || 'code' }}
+  cancel-in-progress: ${{ github.event.action != 'edited' }}
 
+# After a release, Sync dev pushes the merge commit of main to dev. The run on main already
+# checks that commit, so every job skips it on dev.
 jobs:
   check:
     name: Format, lint & types
+    if: >-
+      github.ref != 'refs/heads/dev' ||
+      !startsWith(github.event.head_commit.message, 'chore: merge dev into main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -34,6 +42,9 @@ jobs:
 
   test:
     name: Tests
+    if: >-
+      github.ref != 'refs/heads/dev' ||
+      !startsWith(github.event.head_commit.message, 'chore: merge dev into main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -47,6 +58,9 @@ jobs:
 
   build:
     name: Build
+    if: >-
+      github.ref != 'refs/heads/dev' ||
+      !startsWith(github.event.head_commit.message, 'chore: merge dev into main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -61,7 +75,10 @@ jobs:
   # The one check that the branch rulesets require
   ci-result:
     name: CI result
-    if: always()
+    if: >-
+      always() &&
+      (github.ref != 'refs/heads/dev' ||
+      !startsWith(github.event.head_commit.message, 'chore: merge dev into main'))
     needs: [check, test, build]
     runs-on: ubuntu-latest
     steps:
