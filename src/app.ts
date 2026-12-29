@@ -1,5 +1,6 @@
 import { soundEngine } from './audio/soundEngine';
 import { RouletteCanvasRenderer } from './canvas/RouletteCanvasRenderer';
+import { COLLECT_SECONDS } from './canvas/settlement';
 import { type CanvasHotspot } from './canvas/tableGeometry';
 import {
   CHIP_DENOMINATIONS,
@@ -137,7 +138,10 @@ export function mountRouletteApp(options?: {
         soundEngine.vibrate(60);
       }
       saveTable(engine);
-      return renderer.startSettlement();
+      const { collectStart, duration } = renderer.startSettlement();
+      // The balance rises while the players take their chips
+      hud.countWinnings(collectStart, COLLECT_SECONDS);
+      return duration;
     },
   });
 

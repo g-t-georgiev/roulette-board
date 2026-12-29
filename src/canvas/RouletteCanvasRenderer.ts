@@ -12,6 +12,7 @@ import {
 } from '../engine/rouletteEngine';
 import { type Wheel } from '../wheel/wheel';
 import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
+import { formatMoney } from '../format';
 import { buildStacks, type ChipStack } from './chipStacks';
 import {
   COLLECT_SECONDS,
@@ -23,6 +24,8 @@ import {
   planSettlement,
   STROKE_SECONDS,
   TRAY,
+  PAYOUT_SECONDS,
+  type Payout,
   type RakeStroke,
   type SettlementPlan,
 } from './settlement';
@@ -169,13 +172,13 @@ export class RouletteCanvasRenderer {
     this.unbindEvents();
   }
 
-  /** Starts to move the chips after a spin. Returns how many seconds that takes. */
-  public startSettlement(): number {
+  /** Starts to move the chips after a spin. */
+  public startSettlement(): SettlementPlan {
     const { lastSettlement, players, variant } = this.getSnapshot();
     this.ensureHotspots(variant);
     const plan = planSettlement(lastSettlement?.results ?? [], this.hotspots, players);
     this.settlement = { plan, time: 0 };
-    return plan.duration;
+    return plan;
   }
 
   private buildFeltGrainPattern(): void {
@@ -1198,6 +1201,31 @@ export class RouletteCanvasRenderer {
         });
       });
     }
+    // Last, so that no chip covers them
+    for (const payout of plan.payouts) {
+      const landed = easeInOut((time - payout.start - PAYOUT_SECONDS) / 0.2);
+      this.drawPayoutLabel(ctx, payout, landed * (1 - collect));
+    }
+  }
+
+  /** The profit of a bet, above the chips that were paid for it. */
+  private drawPayoutLabel(ctx: CanvasRenderingContext2D, { stack }: Payout, opacity: number): void {
+    if (opacity <= 0) return;
+    const height = Math.min(stack.chips.length, MAX_VISIBLE_CHIPS) * STACK_STEP;
+    const y = stack.y - CHIP_RADIUS - height - 8;
+    const text = `+${formatMoney(stack.total)}`;
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.font = '800 24px "Chronica Pro", ui-sans-serif, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#06100c';
+    ctx.strokeText(text, stack.x, y);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(text, stack.x, y);
+    ctx.restore();
   }
 
   /** The top chip shows the value of the whole stack, the colors below show the real chips. */

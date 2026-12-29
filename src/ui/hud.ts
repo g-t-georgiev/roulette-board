@@ -19,6 +19,8 @@ export interface Hud {
   /** Redraws seats, table rules, and button states from the engine. */
   sync: () => void;
   setFeedback: (message: string, tone?: FeedbackTone) => void;
+  /** Lets the balances rise to their new value, after a delay. Both times are in seconds. */
+  countWinnings: (delay: number, duration: number) => void;
   destroy: () => void;
 }
 
@@ -73,6 +75,31 @@ export function createHud(
     });
   }
 
+  /** 0 to 1, how much of the returned chips is already part of the shown balances. */
+  let countProgress = 1;
+  let countFrame = 0;
+
+  function getShownBalance(player: Player): number {
+    if (engine.roundState !== 'SWEEP_AND_PAYOUT' || countProgress === 1) return player.balance;
+    const returned = engine.lastSettlement?.playerTotals[player.id]?.returned ?? 0;
+    return Math.round(player.balance - returned * (1 - countProgress));
+  }
+
+  function countWinnings(delay: number, duration: number): void {
+    window.cancelAnimationFrame(countFrame);
+    countProgress = 0;
+    const start = performance.now() + delay * 1000;
+    const step = () => {
+      const elapsed = (performance.now() - start) / (duration * 1000);
+      countProgress = Math.min(1, Math.max(0, elapsed));
+      seatsStrip.querySelectorAll('.seat-balance').forEach((balance, idx) => {
+        balance.textContent = formatMoney(getShownBalance(engine.players[idx]));
+      });
+      if (countProgress < 1) countFrame = window.requestAnimationFrame(step);
+    };
+    countFrame = window.requestAnimationFrame(step);
+  }
+
   function getSeatStatus(player: Player, isActive: boolean): string {
     if (engine.roundState !== 'BETTING_OPEN') return 'Locked';
     if (player.confirmed) return 'Ready';
@@ -104,7 +131,7 @@ export function createHud(
       createElement(
         'div',
         'seat-figures',
-        createElement('span', 'seat-balance', formatMoney(player.balance)),
+        createElement('span', 'seat-balance', formatMoney(getShownBalance(player))),
         createElement(
           'span',
           'seat-bet',
@@ -178,6 +205,10 @@ export function createHud(
       feedbackLine.classList.toggle('is-error', tone === 'error');
       feedbackLine.classList.toggle('is-win', tone === 'win');
     },
-    destroy: () => listeners.abort(),
+    countWinnings,
+    destroy: () => {
+      window.cancelAnimationFrame(countFrame);
+      listeners.abort();
+    },
   };
 }

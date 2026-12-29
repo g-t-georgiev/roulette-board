@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { mountRouletteApp, type MountedRouletteApp } from '../app';
 import { buildCanvasHotspots } from '../canvas/tableGeometry';
+import { type RoundState, type RouletteGameEngine } from '../engine/rouletteEngine';
 import { BETTING_SECONDS } from '../game/roundController';
 
 const NOOP = () => {};
@@ -97,7 +98,15 @@ function clickSpot(id: string): void {
 }
 
 const clickButton = (id: string) => getEl(id, HTMLButtonElement).click();
+const shownBalance = () => document.querySelector('.seat-balance')?.textContent;
 const feedback = () => getEl('feedback-line', HTMLElement).textContent;
+
+function waitFor(engine: RouletteGameEngine, state: RoundState): void {
+  for (let time = 0; engine.roundState !== state && time < FULL_ROUND; time += 50) {
+    vi.advanceTimersByTime(50);
+  }
+  expect(engine.roundState).toBe(state);
+}
 
 function applySetup(change: () => void = NOOP): void {
   clickButton('btn-setup');
@@ -488,5 +497,19 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
       expect(engine.history[0].pocket).toBe(32);
       expect(engine.players[0].balance).toBe(1005 + round * 5);
     }
+  });
+
+  it('raises the shown balance only when the player takes the chips', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(useOpenTable);
+    clickSpot('red');
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'SWEEP_AND_PAYOUT');
+    expect(engine.players[0].balance).toBe(1005);
+    expect(shownBalance()).toBe('$995');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(shownBalance()).toBe('$1,005');
   });
 });
