@@ -438,4 +438,34 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     press('Backspace');
     expect(mounted.engine.bets).toHaveLength(0);
   });
+
+  it('waits while the rotate prompt covers the game, but lets a spin finish', () => {
+    const portrait = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => portrait);
+    const turnPhone = (isPortrait: boolean) => {
+      portrait.matches = isPortrait;
+      portrait.dispatchEvent(new Event('change'));
+    };
+    mounted = mountRouletteApp();
+    applySetup(useOpenTable);
+    clickSpot('red');
+    vi.advanceTimersByTime(5_000);
+
+    turnPhone(true);
+    vi.advanceTimersByTime(60_000);
+    expect(mounted.engine.roundState).toBe('BETTING_OPEN');
+
+    turnPhone(false);
+    vi.advanceTimersByTime((BETTING_SECONDS - 5) * 1000);
+    expect(mounted.engine.roundState).toBe('SPIN_INITIATED');
+
+    turnPhone(true);
+    vi.advanceTimersByTime(60_000);
+    expect(mounted.engine.history).toHaveLength(1);
+    expect(mounted.engine.bets).toHaveLength(0);
+
+    turnPhone(false);
+    vi.advanceTimersByTime(1_000);
+    expect(mounted.engine.getPlayerActiveStake('p2')).toBeGreaterThan(0);
+  });
 });

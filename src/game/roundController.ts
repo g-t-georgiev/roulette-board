@@ -10,7 +10,6 @@ export interface RoundEvents {
   feedback: (text: string, tone?: FeedbackTone) => void;
   /** Called after every change to the engine. */
   changed: () => void;
-  bettingOpened: () => void;
   botBetPlaced: () => void;
   spinStarted: () => void;
   ballDropped: (winningPocket: PocketValue) => void;
@@ -35,6 +34,7 @@ const DELAY = {
 export class RoundController {
   private readonly timers = new Set<number>();
   private secondsLeft: number | null = null;
+  private isPaused = false;
 
   constructor(
     private readonly engine: RouletteGameEngine,
@@ -44,19 +44,28 @@ export class RoundController {
   /** Starts a fresh betting round. */
   public openBetting(): void {
     this.secondsLeft = null;
-    this.events.bettingOpened();
-    this.resume();
+    this.continueBetting();
   }
 
-  /** Stops bots and the countdown, e.g. while the table setup is open. */
-  public suspend(): void {
-    this.clearTimers();
+  /** Stops bots and the countdown while the player cannot act. A running spin still ends. */
+  public pause(): void {
+    this.isPaused = true;
+    if (this.engine.roundState === 'BETTING_OPEN') this.clearTimers();
   }
 
-  /** Continues betting where suspend() stopped it. */
+  /** Continues betting where pause() stopped it. */
   public resume(): void {
+    if (!this.isPaused) return;
+    this.isPaused = false;
+    if (this.engine.roundState === 'BETTING_OPEN') this.continueBetting();
+  }
+
+  private continueBetting(): void {
     this.clearTimers();
-    if (this.engine.roundState !== 'BETTING_OPEN') return;
+    if (this.isPaused) {
+      this.events.changed();
+      return;
+    }
     if (this.engine.config.turnMode === 'sequential') {
       this.runTurn();
       return;

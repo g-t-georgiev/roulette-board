@@ -1,12 +1,13 @@
 import { soundEngine } from './audio/soundEngine';
 import { RouletteCanvasRenderer } from './canvas/RouletteCanvasRenderer';
-import { TABLE_METRICS, type CanvasHotspot } from './canvas/tableGeometry';
+import { type CanvasHotspot } from './canvas/tableGeometry';
 import { CHIP_DENOMINATIONS, RouletteGameEngine, STARTING_BALANCE } from './engine/rouletteEngine';
 import { formatMoney } from './format';
 import { RoundController } from './game/roundController';
 import { loadTable, saveTable } from './game/savedTable';
 import { getElement } from './ui/dom';
 import { createHud } from './ui/hud';
+import { createLandscapeGuard } from './ui/landscape';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
 
 export interface MountedRouletteApp {
@@ -41,9 +42,9 @@ export function mountRouletteApp(options?: {
   const engine = createEngine(options?.rng);
   let selectedChipValue: number = CHIP_DENOMINATIONS[1];
   let announcement = '';
+  let isSetupOpen = false;
 
   const canvas = getElement('roulette-canvas', HTMLCanvasElement);
-  const stage = getElement('table-stage', HTMLElement);
   const btnSound = getElement('btn-sound', HTMLButtonElement);
 
   const canHumanBet = () => engine.roundState === 'BETTING_OPEN' && !engine.activePlayer.isBot;
@@ -101,12 +102,8 @@ export function mountRouletteApp(options?: {
     },
     feedback: (text, tone) => hud.setFeedback(text, tone),
     changed: () => hud.sync(),
-    bettingOpened: () => scrollTable('felt'),
     botBetPlaced: () => soundEngine.playChipPlace(),
-    spinStarted: () => {
-      renderer.triggerSpinAnimation();
-      scrollTable('wheel');
-    },
+    spinStarted: () => renderer.triggerSpinAnimation(),
     ballDropped: (winningPocket) => {
       renderer.triggerBallDrop(winningPocket, engine.config.variant);
       soundEngine.playBallDrop();
@@ -118,16 +115,26 @@ export function mountRouletteApp(options?: {
   });
 
   const destroySetup = createSetupDialog(engine, {
-    opened: () => round.suspend(),
-    cancelled: () => round.resume(),
+    opened: () => {
+      isSetupOpen = true;
+      syncPause();
+    },
+    cancelled: () => {
+      isSetupOpen = false;
+      syncPause();
+    },
     applied: ({ config, players }) => {
       engine.updateConfig(config);
       engine.setPlayers(players);
       saveTable(engine);
       hud.setFeedback('Table updated.');
+      isSetupOpen = false;
       round.openBetting();
+      syncPause();
     },
   });
+
+  const landscape = createLandscapeGuard(syncPause);
 
   function placeBet({ def }: CanvasHotspot): void {
     if (!canHumanBet()) return;
@@ -170,13 +177,13 @@ export function mountRouletteApp(options?: {
     hud.sync();
   }
 
-  /** On narrow screens the table is wider than the page, so show the part that matters. */
-  function scrollTable(target: 'wheel' | 'felt'): void {
-    const feltStart = (TABLE_METRICS.feltOrigin.x - 12) / TABLE_METRICS.canvasW;
-    stage.scrollTo?.({
-      left: target === 'wheel' ? 0 : stage.scrollWidth * feltStart,
-      behavior: 'smooth',
-    });
+  /** The game waits while the setup or the rotate prompt covers it. */
+  function syncPause(): void {
+    if (isSetupOpen || landscape.isBlocked()) {
+      round.pause();
+    } else {
+      round.resume();
+    }
   }
 
   const onSoundClick = () => {
@@ -186,6 +193,7 @@ export function mountRouletteApp(options?: {
   btnSound.addEventListener('click', onSoundClick);
 
   renderer.start();
+  syncPause();
   round.openBetting();
 
   return {
@@ -194,6 +202,7 @@ export function mountRouletteApp(options?: {
       round.destroy();
       renderer.destroy();
       destroySetup();
+      landscape.destroy();
       hud.destroy();
       btnSound.removeEventListener('click', onSoundClick);
     },
