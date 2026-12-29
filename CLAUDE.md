@@ -46,4 +46,5 @@ This project uses Vite+, a single CLI (`vp`) for the runtime, packages, dev serv
 
 - Run `vp install` after pulling changes, and `vp check` and `vp test` before finishing. Every change must pass both.
 - To try online tables, run `vp run dev:tables` next to the dev server. A build shows online play only when `VITE_ONLINE_URL` is set.
+- To let friends join from anywhere, run `vp run share`. One server on this computer then has the game and the tables, behind a temporary public Cloudflare address. Anyone with the address can open it until the command is stopped.
 - Run project scripts with `vp run <name>` and TypeScript or JavaScript files with `vpx <file>`.
