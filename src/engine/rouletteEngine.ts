@@ -875,6 +875,27 @@ export const TABLE_LIMITS: readonly Pick<TableConfig, 'tableMin' | 'tableMax'>[]
   { tableMin: 25, tableMax: 5000 },
 ];
 
+export interface DrawnResult {
+  pocket: PocketValue;
+  luckyNumbers: readonly LuckyNumber[];
+}
+
+/** Everything that makes up a table, as plain data. */
+export interface EngineSnapshot {
+  config: TableConfig;
+  roundState: RoundState;
+  players: Player[];
+  activePlayerIndex: number;
+  roundNumber: number;
+  bets: Bet[];
+  winningPocket: PocketValue | null;
+  luckyNumbers: readonly LuckyNumber[];
+  lastSettlement: RoundSettlementSummary | null;
+  history: RoundHistoryEntry[];
+  betCounter: number;
+  groupCounter: number;
+}
+
 export class RouletteGameEngine {
   public config: TableConfig;
   public roundState: RoundState = 'BETTING_OPEN';
@@ -922,6 +943,43 @@ export class RouletteGameEngine {
       confirmed: false,
       lastRoundBets: [],
     }));
+  }
+
+  /** A copy of the table. */
+  public takeSnapshot(): EngineSnapshot {
+    return structuredClone({
+      config: this.config,
+      roundState: this.roundState,
+      players: this.players,
+      activePlayerIndex: this.activePlayerIndex,
+      roundNumber: this.roundNumber,
+      bets: this.bets,
+      winningPocket: this.winningPocket,
+      luckyNumbers: this.luckyNumbers,
+      lastSettlement: this.lastSettlement,
+      history: this.history,
+      betCounter: this.betCounter,
+      groupCounter: this.groupCounter,
+    });
+  }
+
+  /** Replaces the whole table with a copy from takeSnapshot(). */
+  public restore(snapshot: EngineSnapshot): void {
+    Object.assign(this, structuredClone(snapshot));
+  }
+
+  /** Adds a player without touching the bets of the others. Seats stay in the order of the ids. */
+  public seatPlayer(setup: PlayerSetup & { balance: number }): void {
+    this.players = [...this.players, { ...setup, confirmed: false, lastRoundBets: [] }].toSorted(
+      (a, b) => a.id.localeCompare(b.id)
+    );
+  }
+
+  /** Removes a player together with their bets. */
+  public unseatPlayer(playerId: string): void {
+    this.players = this.players.filter((p) => p.id !== playerId);
+    this.bets = this.bets.filter((b) => b.playerId !== playerId);
+    this.activePlayerIndex = 0;
   }
 
   public get activePlayer(): Player {
@@ -1109,8 +1167,11 @@ export class RouletteGameEngine {
   }
 
   /** Places several chips as one bet, e.g. a wheel section. */
-  public placeAnnouncedBet(inputs: readonly BetInput[]): { ok: boolean; error?: string } {
-    const res = this.placeBets(inputs);
+  public placeAnnouncedBet(
+    inputs: readonly BetInput[],
+    playerId = this.activePlayer.id
+  ): { ok: boolean; error?: string } {
+    const res = this.placeBets(inputs, playerId);
     if (!res.ok) return res;
     this.groupCounter += 1;
     for (const bet of res.bets) bet.group = this.groupCounter;
@@ -1206,11 +1267,17 @@ export class RouletteGameEngine {
     return { ok: true };
   }
 
-  public lockBetsAndDrawPocket(): PocketValue {
+  /** Draws the result, or takes over one that an online table has drawn. */
+  public lockBetsAndDrawPocket(drawn?: DrawnResult): PocketValue {
     if (this.roundState !== 'SPIN_INITIATED') {
       throw new Error(`Invalid transition to NO_MORE_BETS from ${this.roundState}`);
     }
     this.roundState = 'NO_MORE_BETS';
+    if (drawn) {
+      this.winningPocket = drawn.pocket;
+      this.luckyNumbers = drawn.luckyNumbers;
+      return drawn.pocket;
+    }
     const sequence = getWheelSequence(this.config.variant);
     const index = this.rng(sequence.length);
     this.winningPocket = sequence[index];

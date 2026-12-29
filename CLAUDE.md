@@ -34,6 +34,8 @@ Workflow:
 - `src/audio/`: synthesized sound effects.
 - `src/game/`: round flow with its timers, bots, challenges and the tournament, result texts, statistics, settings, and saved tables and bets. It reports to the screen through callbacks and never touches the DOM.
 - `src/ui/`: the HUD around the table, the racetrack, and the dialogs. The markup is in `index.html`.
+- `src/online/`: the browser side of online tables, and the messages that both sides use.
+- `server/`: the table server for Cloudflare. `room.ts` holds the rules of an online table and knows nothing about Cloudflare, `worker.ts` connects it to sockets and storage. It draws the numbers and owns the balances, so never trust anything a browser sends.
 - `src/app.ts`: connects all of the above.
 - `src/integration/`, `src/e2e/`: tests of the mounted app. Unit, golden, and regression tests sit next to the code they cover.
 - `scripts/`: builds the GitHub Pages site with one build per branch.
@@ -43,4 +45,5 @@ Workflow:
 This project uses Vite+, a single CLI (`vp`) for the runtime, packages, dev server, builds, checks, and tests. Read [vite-plus](.claude/skills/vite-plus/SKILL.md) before running any of these.
 
 - Run `vp install` after pulling changes, and `vp check` and `vp test` before finishing. Every change must pass both.
+- To try online tables, run `vp run dev:tables` next to the dev server. A build shows online play only when `VITE_ONLINE_URL` is set.
 - Run project scripts with `vp run <name>` and TypeScript or JavaScript files with `vpx <file>`.

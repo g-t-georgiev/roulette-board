@@ -16,6 +16,14 @@ export interface HudActions {
   selectSeat: (playerId: string) => void;
 }
 
+/** What only an online table knows about the players. */
+export interface OnlineView {
+  readonly isOnline: boolean;
+  isOffline: (playerId: string) => boolean;
+  /** What a player just said, or empty. */
+  getRemark: (playerId: string) => string;
+}
+
 export interface Hud {
   /** Redraws seats, table rules, and button states from the engine. */
   sync: () => void;
@@ -29,7 +37,8 @@ export interface Hud {
 export function createHud(
   engine: RouletteGameEngine,
   selectedChip: number,
-  actions: HudActions
+  actions: HudActions,
+  getOnline: () => OnlineView | null
 ): Hud {
   const rulesSummary = getElement('table-rules-summary', HTMLElement);
   const seatsStrip = getElement('seats-strip', HTMLElement);
@@ -48,6 +57,10 @@ export function createHud(
   const btnRebet = getElement('btn-rebet', HTMLButtonElement);
   const btnConfirm = getElement('btn-confirm', HTMLButtonElement);
   const btnSpin = getElement('btn-spin', HTMLButtonElement);
+  const btnOnlineTable = getElement('btn-online-table', HTMLButtonElement);
+  const btnReact = getElement('btn-react', HTMLButtonElement);
+  const btnStatistics = getElement('btn-statistics', HTMLButtonElement);
+  const confirmLabel = btnConfirm.textContent;
   const btnSkip = getElement('btn-skip', HTMLButtonElement);
 
   const listeners = new AbortController();
@@ -108,16 +121,21 @@ export function createHud(
     countFrame = window.requestAnimationFrame(step);
   }
 
+  const isOnline = () => getOnline()?.isOnline === true;
+
   function getSeatStatus(player: Player, isActive: boolean): string {
+    if (getOnline()?.isOffline(player.id)) return 'Offline';
     if (engine.roundState !== 'BETTING_OPEN') return 'Locked';
     if (player.confirmed) return 'Ready';
+    if (isOnline()) return isActive ? 'You' : 'Betting';
     return isActive ? 'Active Turn' : 'Waiting';
   }
 
   function createSeatCard(player: Player, idx: number): HTMLElement {
     const bettingOpen = engine.roundState === 'BETTING_OPEN';
     const isActive = bettingOpen && idx === engine.activePlayerIndex;
-    const isSelectable = bettingOpen && engine.config.turnMode === 'simultaneous' && !player.isBot;
+    const isSelectable =
+      !isOnline() && bettingOpen && engine.config.turnMode === 'simultaneous' && !player.isBot;
 
     const swatch = createElement('span', 'seat-swatch');
     swatch.style.background = player.color;
@@ -151,7 +169,7 @@ export function createHud(
         )
       )
     );
-    const remark = getBotRemark(engine, player);
+    const remark = getOnline()?.getRemark(player.id) || getBotRemark(engine, player);
     if (remark) card.append(createElement('span', 'seat-remark', remark));
     card.classList.toggle('is-active', isActive);
     card.classList.toggle('is-confirmed', player.confirmed);
@@ -189,14 +207,18 @@ export function createHud(
         ...{ none: [], laPartage: ['La Partage'], enPrison: ['En Prison'] }[zeroRule],
         ...(luckyNumbers ? ['Lucky Numbers'] : []),
         `Bets ${formatMoney(tableMin)} to ${formatMoney(tableMax)}`,
-        turnMode === 'sequential' ? 'Sequential Turns' : 'Simultaneous Table',
+        ...(isOnline()
+          ? ['Online Table']
+          : [turnMode === 'sequential' ? 'Sequential Turns' : 'Simultaneous Table']),
       ].join(', ');
 
       syncSeats();
 
       const player = engine.activePlayer;
       const bettingOpen = engine.roundState === 'BETTING_OPEN';
-      const isSequential = turnMode === 'sequential';
+      const online = isOnline();
+      // The players of an online table confirm that they are ready
+      const isSequential = turnMode === 'sequential' || online;
       const canBet = engine.canHumanBet;
       const hasBets = engine.getOpenStake(player.id) > 0;
       btnUndo.disabled = !canBet || !hasBets;
@@ -212,7 +234,12 @@ export function createHud(
       );
       btnSkip.style.display = isSpinning ? '' : 'none';
       btnConfirm.style.display = isSequential && !isSpinning ? '' : 'none';
-      btnConfirm.disabled = !canBet;
+      btnConfirm.disabled = !canBet || player.confirmed;
+      btnConfirm.textContent = online ? 'Ready' : confirmLabel;
+      btnSetup.hidden = online;
+      btnStatistics.hidden = online;
+      btnOnlineTable.hidden = !online;
+      btnReact.hidden = !online;
       btnSpin.style.display = isSequential || isSpinning ? 'none' : '';
       btnSpin.disabled = !bettingOpen || engine.bets.length === 0;
     },

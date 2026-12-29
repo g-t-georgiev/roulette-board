@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mountRouletteApp, type MountedRouletteApp } from '../app';
 import { buildCanvasHotspots } from '../canvas/tableGeometry';
 import { type RoundState, type RouletteGameEngine } from '../engine/rouletteEngine';
-import { BETTING_SECONDS } from '../game/roundController';
+import { OnlineRoom } from '../../server/room';
+import { parseClientMessage, type ServerMessage } from '../online/protocol';
+import { formatMoney } from '../format';
+import { BETTING_SECONDS } from '../game/seats';
 
 const NOOP = () => {};
 /** Longer than any round, from the spin until the next bets. */
@@ -123,6 +126,94 @@ function applySetup(change: () => void = NOOP): void {
   change();
   getEl('setup-form', HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
 }
+
+/** Connects the browser side of the game to a real table room, without a network. */
+class LocalSocket extends EventTarget {
+  public static readonly OPEN = 1;
+  public static room: OnlineRoom | null = null;
+  public static readonly sockets = new Map<string, LocalSocket>();
+  public static isServerUp = true;
+  /** What the browser sent, without pings. */
+  public static readonly sent: string[] = [];
+
+  public static reset(): void {
+    LocalSocket.room = null;
+    LocalSocket.sockets.clear();
+    LocalSocket.isServerUp = true;
+    LocalSocket.sent.length = 0;
+  }
+
+  public static deliver(playerId: string, message: ServerMessage): void {
+    LocalSocket.sockets.get(playerId)?.receive(JSON.stringify(message));
+  }
+
+  public readyState = 0;
+  private playerId = '';
+
+  constructor(public readonly url: string) {
+    super();
+    window.setTimeout(() => {
+      if (!LocalSocket.isServerUp) {
+        this.drop();
+        return;
+      }
+      this.readyState = 1;
+      this.dispatchEvent(new Event('open'));
+    }, 10);
+  }
+
+  public send(data: string): void {
+    if (data === 'ping') {
+      this.receive('pong');
+      return;
+    }
+    LocalSocket.sent.push(data);
+    const message = parseClientMessage(data);
+    if (!message) throw new Error(`The server does not understand ${data}`);
+    if (message.type !== 'create' && message.type !== 'join') {
+      LocalSocket.room?.handle(this.playerId, message);
+      return;
+    }
+    if (message.type === 'create') {
+      LocalSocket.room = new OnlineRoom(message.rules, {
+        send: (id, reply) => LocalSocket.deliver(id, reply),
+        rng: () => 1,
+      });
+    }
+    const seat = LocalSocket.room?.join(message) ?? { error: 'There is no table with this code.' };
+    if ('error' in seat) {
+      this.receive(JSON.stringify({ type: 'rejected', text: seat.error }));
+      return;
+    }
+    this.playerId = seat.playerId;
+    LocalSocket.sockets.set(seat.playerId, this);
+    LocalSocket.deliver(seat.playerId, { type: 'welcome', code: 'ABCDE', ...seat });
+    LocalSocket.room?.broadcastState();
+  }
+
+  public receive(data: string): void {
+    this.dispatchEvent(new MessageEvent('message', { data }));
+  }
+
+  /** The network is gone. */
+  public drop(): void {
+    this.close();
+    this.dispatchEvent(new CloseEvent('close', { code: 1006 }));
+  }
+
+  public close(): void {
+    this.readyState = 3;
+    if (this.playerId) LocalSocket.room?.disconnect(this.playerId);
+  }
+}
+
+const joinAsBen = () => {
+  LocalSocket.room!.join({ type: 'join', name: 'Ben', n: 1 });
+  LocalSocket.room!.broadcastState();
+};
+
+const seatTexts = () =>
+  Array.from(document.querySelectorAll('.seat-card'), (card) => card.textContent);
 
 const useOpenTable = () => {
   getEl('cfg-turn-mode', HTMLSelectElement).value = 'simultaneous';
@@ -847,5 +938,168 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
       [1000, true],
       [1000, true],
     ]);
+  });
+
+  const openOnlineTable = () => {
+    LocalSocket.reset();
+    window.sessionStorage.clear();
+    vi.stubGlobal('WebSocket', LocalSocket);
+    mounted = mountRouletteApp({ rng: () => 0 });
+    clickButton('btn-setup');
+    clickButton('btn-play-online');
+    getEl('online-name', HTMLInputElement).value = 'Ann';
+    clickButton('btn-create-table');
+    vi.advanceTimersByTime(20);
+    expect(getEl('online-table-code', HTMLElement).textContent).toBe('ABCDE');
+    clickButton('btn-close-online');
+    return mounted;
+  };
+
+  describe('at an online table', () => {
+    it('replaces the local table and gives it back', () => {
+      const { engine } = openOnlineTable();
+      const localTable = window.localStorage.getItem('roulette-board:table');
+      expect(seatTexts()).toHaveLength(1);
+      expect(seatTexts()[0]).toContain('Ann');
+      expect(getEl('btn-setup', HTMLButtonElement).hidden).toBe(true);
+      joinAsBen();
+      expect(seatTexts()[1]).toContain('Ben');
+
+      clickSpot('red');
+      clickButton('btn-online-table');
+      clickButton('btn-leave-table');
+      expect(engine.players.map((p) => p.name)).toEqual(['Player 1', 'House Bot']);
+      expect(shownBalance()).toBe('$1,000');
+      expect(feedback()).toBe('You are back at your own table.');
+      expect(window.localStorage.getItem('roulette-board:table')).toBe(localTable);
+      expect(window.sessionStorage.length).toBe(0);
+    });
+
+    it('places every kind of bet as the server sees it', () => {
+      const { engine } = openOnlineTable();
+      const areEqual = () => {
+        const { bets, players } = LocalSocket.room!.toJSON().table;
+        expect(engine.bets).toEqual(bets);
+        expect(shownBalance()).toBe(formatMoney(players[0].balance));
+      };
+      clickSpot('red');
+      clickSpot('dozen-1');
+      areEqual();
+      clickButton('btn-double');
+      areEqual();
+      clickButton('btn-undo');
+      areEqual();
+      clickButton('btn-racetrack');
+      pickOnTrack('Voisins');
+      areEqual();
+      expect(engine.bets.length).toBeGreaterThan(8);
+      clickButton('btn-undo-racetrack');
+      areEqual();
+      expect(engine.bets).toHaveLength(3);
+      clickButton('btn-clear');
+      areEqual();
+      expect(engine.bets).toHaveLength(0);
+    });
+
+    it('shows the spin of the server and then opens the next round', () => {
+      const { engine } = openOnlineTable();
+      clickSpot('red');
+      vi.advanceTimersByTime(3000);
+      expect(engine.roundState).toBe('BETTING_OPEN');
+      clickButton('btn-confirm');
+      expect(engine.roundState).toBe('SPIN_INITIATED');
+      waitFor(engine, 'DOLLY_PLACEMENT');
+      // The local generator would draw 0
+      expect(engine.winningPocket).toBe(32);
+      waitFor(engine, 'BETTING_OPEN');
+      expect(shownBalance()).toBe('$1,005');
+      expect(feedback()).toBe('Ann won $5');
+      expect(engine.history).toHaveLength(1);
+      clickButton('btn-rebet');
+      expect(engine.getOpenStake('p1')).toBe(5);
+    });
+
+    it('spins after the countdown of the server, and catches up when it is late', () => {
+      const { engine } = openOnlineTable();
+      joinAsBen();
+      clickSpot('red');
+      vi.advanceTimersByTime(BETTING_SECONDS * 1000);
+      expect(engine.roundState).toBe('BETTING_OPEN');
+      LocalSocket.room!.tick();
+      expect(engine.roundState).toBe('SPIN_INITIATED');
+      vi.advanceTimersByTime(1000);
+      // The next round starts although this screen is still in the middle of the spin
+      vi.setSystemTime(Date.now() + 60_000);
+      LocalSocket.room!.tick();
+      expect(engine.roundState).toBe('BETTING_OPEN');
+      expect(shownBalance()).toBe('$1,005');
+      vi.advanceTimersByTime(FULL_ROUND);
+      expect(engine.roundState).toBe('BETTING_OPEN');
+    });
+
+    it('shows reactions for a moment', () => {
+      openOnlineTable();
+      clickButton('btn-react');
+      document.querySelector<HTMLButtonElement>('#reaction-menu button')!.click();
+      expect(getEl('reaction-menu', HTMLElement).hidden).toBe(true);
+      expect(document.querySelector('.seat-remark')?.textContent).toBe('Good luck!');
+      vi.advanceTimersByTime(4000);
+      expect(document.querySelector('.seat-remark')).toBeNull();
+    });
+
+    it('comes back to its seat after a lost connection and after a reload', () => {
+      const { engine } = openOnlineTable();
+      clickSpot('red');
+      LocalSocket.isServerUp = false;
+      LocalSocket.sockets.get('p1')!.drop();
+      expect(getEl('btn-confirm', HTMLButtonElement).disabled).toBe(true);
+      clickSpot('black');
+      expect(engine.bets).toHaveLength(1);
+      vi.advanceTimersByTime(2000);
+      LocalSocket.isServerUp = true;
+      vi.advanceTimersByTime(5000);
+      expect(engine.roundState).toBe('BETTING_OPEN');
+      expect(shownBalance()).toBe('$995');
+
+      mounted!.destroy();
+      mounted = mountRouletteApp({ rng: () => 0 });
+      expect(getEl('online-dialog', HTMLDialogElement).open).toBe(true);
+      vi.advanceTimersByTime(20);
+      expect(getEl('online-dialog', HTMLDialogElement).open).toBe(false);
+      expect(seatTexts()).toHaveLength(1);
+      expect(shownBalance()).toBe('$995');
+    });
+
+    it('goes back to the local table when the connection stays lost', () => {
+      const { engine } = openOnlineTable();
+      LocalSocket.isServerUp = false;
+      LocalSocket.sockets.get('p1')!.drop();
+      vi.advanceTimersByTime(120_000);
+      expect(engine.players[1].name).toBe('House Bot');
+      expect(getEl('online-status', HTMLElement).textContent).toContain('was lost');
+    });
+
+    it('says why a table cannot be joined and keeps the local table', () => {
+      LocalSocket.reset();
+      window.sessionStorage.clear();
+      vi.stubGlobal('WebSocket', LocalSocket);
+      mounted = mountRouletteApp({ rng: () => 0 });
+      clickButton('btn-setup');
+      clickButton('btn-play-online');
+      const submit = () =>
+        getEl('online-form', HTMLFormElement).dispatchEvent(
+          new Event('submit', { cancelable: true })
+        );
+      const status = () => getEl('online-status', HTMLElement).textContent;
+      getEl('online-code', HTMLInputElement).value = 'nope';
+      submit();
+      expect(status()).toContain('five letters');
+      getEl('online-code', HTMLInputElement).value = 'abcde';
+      submit();
+      vi.advanceTimersByTime(20);
+      expect(status()).toBe('There is no table with this code.');
+      expect(getEl('btn-join-table', HTMLButtonElement).disabled).toBe(false);
+      expect(mounted.engine.players[1].name).toBe('House Bot');
+    });
   });
 });
