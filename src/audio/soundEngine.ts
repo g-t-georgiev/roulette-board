@@ -25,6 +25,10 @@ export class SoundEngine {
   private noise: AudioBuffer | null = null;
   private rolling: RollingSound | null = null;
   private isMuted = false;
+  private output: GainNode | null = null;
+  private level = 1;
+  /** Whether the croupier speaks. */
+  public hasVoice = true;
 
   public get muted(): boolean {
     return this.isMuted;
@@ -35,6 +39,23 @@ export class SoundEngine {
     if (!muted) return;
     this.stopRolling();
     window.speechSynthesis?.cancel();
+  }
+
+  /** 0 to 1 */
+  public set volume(volume: number) {
+    this.level = volume;
+    if (this.output && this.ctx) {
+      this.output.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  private getOutput(ctx: AudioContext): GainNode {
+    if (!this.output) {
+      this.output = ctx.createGain();
+      this.output.gain.value = this.level;
+      this.output.connect(ctx.destination);
+    }
+    return this.output;
   }
 
   private getContext(): AudioContext | null {
@@ -76,7 +97,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(volume, start);
     gain.gain.exponentialRampToValueAtTime(0.001, start + seconds);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(start);
     osc.stop(start + seconds + 0.01);
   }
@@ -97,7 +118,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, start + seconds);
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     source.start(start, Math.random());
     source.stop(start + seconds + 0.01);
   }
@@ -161,7 +182,7 @@ export class SoundEngine {
     gain.gain.value = 0;
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     source.start();
     return { source, filter, gain };
   }
@@ -210,7 +231,7 @@ export class SoundEngine {
   /** Says a croupier call, if the browser has an English voice. */
   public say(text: string): void {
     const speech = window.speechSynthesis;
-    if (this.isMuted || !speech) return;
+    if (this.isMuted || !this.hasVoice || !speech) return;
     const voices = speech.getVoices();
     const voice =
       voices.find((v) => v.lang === 'en-GB') ?? voices.find((v) => v.lang.startsWith('en'));
@@ -219,7 +240,7 @@ export class SoundEngine {
     call.lang = 'en-GB';
     if (voice) call.voice = voice;
     call.rate = 1.05;
-    call.volume = 0.8;
+    call.volume = 0.8 * this.level;
     speech.cancel();
     speech.speak(call);
   }

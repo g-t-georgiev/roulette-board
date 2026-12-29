@@ -55,6 +55,26 @@ const playAt = (frameTime: number) => {
   return [settle, wheel.headAngle, wheel.ballAngle];
 };
 
+const playAtRate = (rate: number) => {
+  const { clock, wheel } = createWheel();
+  wheel.spinRate = rate;
+  wheel.launch();
+  const { drop, settle } = wheel.land(8, 37);
+  expect(wheel.timeToDrop).toBeCloseTo(drop);
+  clock.now = settle + 0.01;
+  wheel.advance();
+  expect(wheel.ballState).toBe('resting');
+  // The idle wheel is not faster
+  const angle = wheel.headAngle;
+  clock.now += 20;
+  for (let i = 0; i < 20; i += 1) wheel.advance();
+  const before = wheel.headAngle;
+  clock.now += 1;
+  wheel.advance();
+  expect(angle).not.toBe(before);
+  return { settle, idle: Math.abs(wheel.headAngle - before) };
+};
+
 describe('ball physics', () => {
   it.each([37, 38])('reaches every pocket of a wheel with %i pockets', (pocketCount) => {
     const random = createRandom(pocketCount);
@@ -153,5 +173,12 @@ describe('wheel', () => {
     clock.now = settle + 0.1;
     wheel.advance();
     expect(wheel.rollingSpeed).toBe(0);
+  });
+
+  it('plays the same spin in less time at a higher rate', () => {
+    const normal = playAtRate(1);
+    const fast = playAtRate(2);
+    expect(fast.settle).toBeCloseTo(normal.settle / 2);
+    expect(fast.idle).toBeCloseTo(normal.idle, 1);
   });
 });

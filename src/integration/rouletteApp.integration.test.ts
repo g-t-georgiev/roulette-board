@@ -102,6 +102,12 @@ const pickOnTrack = (label: string) =>
   document
     .querySelector(`#racetrack [aria-label="${label}"]`)!
     .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+const setField = (id: string, value: string, event = 'change') => {
+  const field = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)!;
+  field.value = value;
+  field.dispatchEvent(new Event(event));
+};
+
 const shownBalance = () => document.querySelector('.seat-balance')?.textContent;
 const feedback = () => getEl('feedback-line', HTMLElement).textContent;
 
@@ -607,5 +613,41 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
       new Event('submit', { cancelable: true })
     );
     expect(document.querySelectorAll('.saved-bets-place')).toHaveLength(12);
+  });
+
+  it('applies and remembers the settings and the table limits', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickButton('btn-settings');
+    setField('set-volume', '40', 'input');
+    setField('set-speed', 'fast');
+    setField('set-felt', 'blue');
+    setField('set-limits', '25');
+    clickButton('btn-close-settings');
+    expect(mounted.engine.config).toMatchObject({ tableMin: 25, tableMax: 5000 });
+    clickSpot('red');
+    expect(feedback()).toBe('Minimum bet is $25');
+
+    mounted.destroy();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    expect(engine.config).toMatchObject({ tableMin: 25, tableMax: 5000 });
+    clickButton('btn-settings');
+    expect(getEl('set-volume', HTMLInputElement).value).toBe('40');
+    expect(getEl('set-speed', HTMLSelectElement).value).toBe('fast');
+    expect(getEl('set-felt', HTMLSelectElement).value).toBe('blue');
+    clickButton('btn-close-settings');
+
+    // Bots respect the minimum too
+    document.querySelector<HTMLButtonElement>('.chip-btn[data-value="25"]')!.click();
+    clickSpot('red');
+    clickButton('btn-settings');
+    expect(getEl('set-limits', HTMLSelectElement).disabled).toBe(true);
+    clickButton('btn-close-settings');
+    clickButton('btn-confirm');
+    vi.advanceTimersByTime(800);
+    expect(engine.bets.filter((bet) => bet.playerId === 'p2').map((bet) => bet.stake)).toEqual([
+      25, 25,
+    ]);
   });
 });

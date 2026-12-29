@@ -830,6 +830,13 @@ export function getHotAndColdPockets(
   };
 }
 
+/** The limits that a table can have, for one player on one spot. */
+export const TABLE_LIMITS: readonly Pick<TableConfig, 'tableMin' | 'tableMax'>[] = [
+  { tableMin: 1, tableMax: 1000 },
+  { tableMin: 5, tableMax: 500 },
+  { tableMin: 25, tableMax: 5000 },
+];
+
 export class RouletteGameEngine {
   public config: TableConfig;
   public roundState: RoundState = 'BETTING_OPEN';
