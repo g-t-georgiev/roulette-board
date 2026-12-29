@@ -109,6 +109,7 @@ export function mountRouletteApp(options?: {
       onHotspotFocus: ({ def }) => hud.setFeedback(`${def.label}, pays ${def.payoutRatio} to 1`),
       onBallHit: (hit) => soundEngine.playBallHit(hit),
       onBallRoll: (speed) => soundEngine.setRollingSpeed(speed),
+      onChipsMoved: (count) => soundEngine.playChipClatter(count),
     }
   );
 
@@ -136,6 +137,7 @@ export function mountRouletteApp(options?: {
         soundEngine.vibrate(60);
       }
       saveTable(engine);
+      return renderer.startSettlement();
     },
   });
 
