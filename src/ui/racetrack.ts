@@ -121,12 +121,6 @@ export function createRacetrack(engine: RouletteGameEngine, events: RacetrackEve
   const countButtons = Array.from(countControl.querySelectorAll<HTMLButtonElement>('.seg-btn'));
   let count = 2;
 
-  const canBet = () => {
-    const player = engine.activePlayer;
-    const isDone = engine.config.turnMode === 'sequential' && player.confirmed;
-    return engine.roundState === 'BETTING_OPEN' && !player.isBot && !isDone;
-  };
-
   function draw(): void {
     const { variant } = engine.config;
     const sequence = getWheelSequence(variant);
@@ -205,8 +199,9 @@ export function createRacetrack(engine: RouletteGameEngine, events: RacetrackEve
   btnOpen.addEventListener(
     'click',
     () => {
-      if (!canBet() || dialog.open) return;
+      if (!engine.canHumanBet || dialog.open) return;
       draw();
+      getElement('racetrack-feedback', HTMLElement).textContent = '';
       dialog.showModal();
     },
     { signal }
@@ -226,8 +221,8 @@ export function createRacetrack(engine: RouletteGameEngine, events: RacetrackEve
 
   return {
     sync: () => {
-      btnOpen.disabled = !canBet();
-      if (!canBet() && dialog.open) dialog.close();
+      btnOpen.disabled = !engine.canHumanBet;
+      if (!engine.canHumanBet && dialog.open) dialog.close();
     },
     destroy: () => listeners.abort(),
   };

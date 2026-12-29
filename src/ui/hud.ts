@@ -33,10 +33,11 @@ export function createHud(
   const rulesSummary = getElement('table-rules-summary', HTMLElement);
   const seatsStrip = getElement('seats-strip', HTMLElement);
   const chipRack = getElement('chip-rack', HTMLElement);
-  // The racetrack covers the table, so it repeats the message
+  // Dialogs cover the table, so they repeat the message
   const feedbackLines = [
     getElement('feedback-line', HTMLElement),
     getElement('racetrack-feedback', HTMLElement),
+    getElement('saved-bets-feedback', HTMLElement),
   ];
   const btnSetup = getElement('btn-setup', HTMLButtonElement);
   const btnUndo = getElement('btn-undo', HTMLButtonElement);
@@ -188,7 +189,7 @@ export function createHud(
       const player = engine.activePlayer;
       const bettingOpen = engine.roundState === 'BETTING_OPEN';
       const isSequential = turnMode === 'sequential';
-      const canBet = bettingOpen && !player.isBot && !(isSequential && player.confirmed);
+      const canBet = engine.canHumanBet;
       const hasBets = engine.getPlayerActiveStake(player.id) > 0;
       btnUndo.disabled = !canBet || !hasBets;
       btnUndoRacetrack.disabled = btnUndo.disabled;

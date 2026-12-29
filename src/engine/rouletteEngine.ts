@@ -879,6 +879,13 @@ export class RouletteGameEngine {
     return this.players[this.activePlayerIndex];
   }
 
+  /** True while a person, and not a bot, may change bets. */
+  public get canHumanBet(): boolean {
+    const { isBot, confirmed } = this.activePlayer;
+    const isDone = this.config.turnMode === 'sequential' && confirmed;
+    return this.roundState === 'BETTING_OPEN' && !isBot && !isDone;
+  }
+
   public setPlayers(players: readonly PlayerSetup[]): void {
     if (this.roundState !== 'BETTING_OPEN') {
       throw new Error('Cannot change players while a spin is in progress');

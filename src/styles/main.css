@@ -455,6 +455,31 @@ button:disabled {
   min-width: 40px;
 }
 
+/* Saved bets */
+#saved-bets-list {
+  margin: 16px 0;
+}
+
+.saved-bets-row {
+  display: flex;
+  gap: 8px;
+}
+
+.saved-bets-row .field-input {
+  min-width: 0;
+}
+
+.saved-bets-row > :first-child {
+  flex: 1;
+}
+
+.saved-bets-place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 /* Setup Dialog */
 .setup-dialog {
   margin: auto;
@@ -692,5 +717,17 @@ button:disabled {
   }
   .controls-bar .feedback-line:not(.is-error, .is-win) {
     color: var(--text-primary);
+  }
+}
+
+/* The smallest phones held sideways */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 760px) {
+  .app-shell .chip-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 0.74rem;
+  }
+  .controls-bar .action-buttons button {
+    padding: 4px 6px;
   }
 }
