@@ -31,6 +31,7 @@ describe('Roulette Rules & State Machine Regression Tests', () => {
   const euConfig: TableConfig = {
     variant: 'european',
     zeroRule: 'none',
+    luckyNumbers: false,
     tableMin: 1,
     tableMax: 1000,
     turnMode: 'sequential',

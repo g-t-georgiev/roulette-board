@@ -1,3 +1,4 @@
+import { type LuckyNumber } from '../engine/luckyNumbers';
 import {
   getPocketColor,
   type Player,
@@ -10,6 +11,11 @@ export function describePocket(pocket: PocketValue): string {
   const color = getPocketColor(pocket);
   if (pocket === 0 || pocket === '00') return `${pocket} ${color}`;
   return `${pocket} ${color}, ${pocket % 2 === 0 ? 'even' : 'odd'}, ${pocket <= 18 ? 'low' : 'high'}`;
+}
+
+export function describeLuckyNumbers(numbers: readonly LuckyNumber[]): string {
+  const list = numbers.map(({ pocket, multiplier }) => `${pocket} pays ${multiplier} to 1`);
+  return `Lucky: ${list.join(', ')}`;
 }
 
 /** Says what each player gained or lost overall, not only what was paid back. */

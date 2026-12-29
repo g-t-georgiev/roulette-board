@@ -1,7 +1,7 @@
 import { type Player, type PocketValue, type RouletteGameEngine } from '../engine/rouletteEngine';
 import { type FlightTimes } from '../wheel/wheel';
 import { placeBotBets } from './bots';
-import { describePocket, describeResults } from './roundText';
+import { describeLuckyNumbers, describePocket, describeResults } from './roundText';
 
 export type FeedbackTone = 'neutral' | 'error' | 'win';
 
@@ -131,6 +131,8 @@ export class RoundController {
     const winningPocket = this.engine.lockBetsAndDrawPocket();
     const flight = this.events.ballPlanned(winningPocket);
     this.events.announce('No more bets');
+    const { luckyNumbers } = this.engine;
+    if (luckyNumbers.length > 0) this.events.feedback(describeLuckyNumbers(luckyNumbers));
     this.events.changed();
     this.schedule(() => {
       this.engine.beginBallDrop();

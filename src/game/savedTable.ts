@@ -14,6 +14,7 @@ export interface SavedTable {
   variant: WheelVariant;
   turnMode: TurnMode;
   zeroRule: ZeroRule;
+  luckyNumbers: boolean;
   tableMin: number;
   tableMax: number;
   players: Array<Pick<PlayerSetup, 'name' | 'isBot'> & { balance: number }>;
@@ -43,6 +44,7 @@ function parseTable(value: unknown): SavedTable | null {
     variant: value.variant === 'american' ? 'american' : 'european',
     turnMode: value.turnMode === 'simultaneous' ? 'simultaneous' : 'sequential',
     zeroRule: parseZeroRule(value),
+    luckyNumbers: value.luckyNumbers === true,
     ...(TABLE_LIMITS.find(({ tableMin }) => tableMin === value.tableMin) ?? TABLE_LIMITS[0]),
     players,
   };
@@ -69,6 +71,7 @@ export function saveTable(engine: RouletteGameEngine): void {
     variant: config.variant,
     turnMode: config.turnMode,
     zeroRule: config.zeroRule,
+    luckyNumbers: config.luckyNumbers,
     tableMin: config.tableMin,
     tableMax: config.tableMax,
     players: players.map(({ id, name, isBot, balance }) => ({

@@ -730,4 +730,25 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     mounted = mountRouletteApp({ rng: () => 1 });
     expect(mounted.engine.config.zeroRule).toBe('laPartage');
   });
+
+  it('announces the lucky numbers after the bets and remembers the mode', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(() => {
+      useOpenTable();
+      getEl('cfg-lucky-numbers', HTMLInputElement).checked = true;
+    });
+    expect(getEl('table-rules-summary', HTMLElement).textContent).toContain('Lucky Numbers');
+    clickSpot('straight-32');
+    expect(engine.bets[0].payoutRatio).toBe(29);
+    clickButton('btn-spin');
+    expect(engine.luckyNumbers).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(feedback()).toBe('Lucky: 32 pays 50 to 1, 15 pays 50 to 1');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(engine.players[0].balance).toBe(1250);
+    const saved = JSON.parse(window.localStorage.getItem('roulette-board:table') ?? '');
+    expect(saved.luckyNumbers).toBe(true);
+  });
 });

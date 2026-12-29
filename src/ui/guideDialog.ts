@@ -1,4 +1,8 @@
-import { getWheelSequence, type RouletteGameEngine } from '../engine/rouletteEngine';
+import {
+  getPayoutRatio,
+  getWheelSequence,
+  type RouletteGameEngine,
+} from '../engine/rouletteEngine';
 import { readStored, writeStored } from '../game/storage';
 import { createElement, getElement } from './dom';
 
@@ -30,18 +34,23 @@ export function createGuideDialog(
     if (dialog.open) return;
     const pockets = getWheelSequence(engine.config.variant).length;
     odds.replaceChildren(
-      ...BETS.map(([name, covered, payout]) =>
-        createElement(
+      ...BETS.map(([name, covered, normalPayout]) => {
+        const type = covered === 1 ? 'straight' : 'split';
+        const payout = getPayoutRatio(type, normalPayout, engine.config);
+        return createElement(
           'tr',
           '',
           createElement('td', '', name),
           createElement('td', '', `${payout} to 1`),
           createElement('td', '', `${((covered / pockets) * 100).toFixed(1)}%`)
-        )
-      )
+        );
+      })
     );
     const share = ((pockets - 36) / pockets) * 100;
     edge.textContent = `Over time the house keeps about ${share.toFixed(1)}% of all bets.`;
+    if (engine.config.luckyNumbers) {
+      edge.textContent += ' Lucky numbers pay 50 to 500 to 1. They are drawn after the bets.';
+    }
     dialog.showModal();
     events.opened();
   }
