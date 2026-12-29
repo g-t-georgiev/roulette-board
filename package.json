@@ -15,6 +15,7 @@
     "fmt:check": "vp fmt --check",
     "check": "vp check",
     "test": "vp test run",
+    "prepare": "vp config --no-agent",
     "test:unit": "vp test run src/engine/rouletteEngine.test.ts src/canvas scripts",
     "test:golden": "vp test run src/engine/rouletteRules.golden.test.ts",
     "test:regression": "vp test run src/engine/rouletteRegression.test.ts",

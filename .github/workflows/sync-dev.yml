@@ -1,0 +1,37 @@
+name: Sync dev
+
+# Brings dev up to main after a dev to main merge. The push uses a deploy key,
+# because the rulesets block direct pushes from everything else.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-dev
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge main into dev
+    runs-on: ubuntu-latest
+    env:
+      SYNC_DEPLOY_KEY: ${{ secrets.SYNC_DEPLOY_KEY }}
+    steps:
+      - name: Skip without a deploy key
+        if: env.SYNC_DEPLOY_KEY == ''
+        run: echo "::warning::Add the SYNC_DEPLOY_KEY secret to let this workflow update dev."
+      - if: env.SYNC_DEPLOY_KEY != ''
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+          ssh-key: ${{ env.SYNC_DEPLOY_KEY }}
+      - if: env.SYNC_DEPLOY_KEY != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge -m "chore: merge main into dev" origin/main
+          git push origin dev

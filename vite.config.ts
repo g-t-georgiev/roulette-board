@@ -12,6 +12,9 @@ export default defineConfig({
     port: 3000,
     allowedHosts: true,
   },
+  staged: {
+    '*': 'vp check --fix',
+  },
   fmt: {
     ignorePatterns: [
       'dist/**',

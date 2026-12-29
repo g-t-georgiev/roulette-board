@@ -1,0 +1,1 @@
+vpx ./scripts/check-commit-message.ts --file "$1"

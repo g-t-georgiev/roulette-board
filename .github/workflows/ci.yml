@@ -1,54 +1,69 @@
-name: CI Checks & Tests
+name: CI
 
 on:
   push:
-    branches-ignore:
-      - gh-pages
+    branches: [dev, main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Format, Typecheck, Lint & Tests
+  check:
+    name: Format, lint & types
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v7.0.1
+      - uses: voidzero-dev/setup-vp@v1.23.3
         with:
-          bun-version: '1.4.4'
+          node-version: '24'
+          cache: true
+          run-install: |
+            - args: ['--frozen-lockfile']
+      - run: vp check
+      - name: Check pull request title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: vpx ./scripts/check-commit-message.ts "$PR_TITLE"
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: voidzero-dev/setup-vp@v1.23.3
+        with:
+          node-version: '24'
+          cache: true
+          run-install: |
+            - args: ['--frozen-lockfile']
+      - run: vp test
 
-      - name: Vite+ Format Check
-        run: bun run fmt:check
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: voidzero-dev/setup-vp@v1.23.3
+        with:
+          node-version: '24'
+          cache: true
+          run-install: |
+            - args: ['--frozen-lockfile']
+      - run: vp build
 
-      - name: Vite+ Lint & Type Check
-        run: bun run lint
-
-      - name: TypeScript Compiler Check
-        run: bunx tsc --noEmit
-
-      - name: Run Unit Tests
-        run: bun run test:unit
-
-      - name: Run Golden Rules Tests
-        run: bun run test:golden
-
-      - name: Run Regression Tests
-        run: bun run test:regression
-
-      - name: Run Integration Tests
-        run: bun run test:integration
-
-      - name: Run End-to-End Tests
-        run: bun run test:e2e
-
-      - name: Verify Production Build
-        run: bun run build
+  # The one check that the branch rulesets require
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [check, test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
