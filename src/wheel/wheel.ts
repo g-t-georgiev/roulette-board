@@ -131,6 +131,11 @@ export class Wheel {
     return { drop: this.flight.dropTime, settle: this.flight.settleTime };
   }
 
+  /** Seconds until the ball leaves the track, negative after that. Null without a planned flight. */
+  public get timeToDrop(): number | null {
+    return this.flight ? this.flightStart + this.flight.dropTime - this.now() : null;
+  }
+
   /** Jumps to the end of the planned flight. */
   public finish(): void {
     if (this.flight) this.playFlight(this.flight, Infinity);
