@@ -9,7 +9,7 @@
     "dev": "vp dev --host 0.0.0.0 --port 3000",
     "dev:tables": "wrangler dev --config server/wrangler.jsonc --var ALLOWED_ORIGINS:*",
     "share:build": "vp build --mode share --outDir server/.wrangler/share",
-    "share": "vp run share:build && X_LOCAL_EXPLORER=false wrangler dev --config server/wrangler.jsonc --assets server/.wrangler/share --var ALLOWED_ORIGINS:* --tunnel",
+    "share": "vp run share:build && bun run scripts/share.ts",
     "start": "bun server.js",
     "build": "vp build",
     "build:pages": "bun run scripts/build-gh-pages.ts",
