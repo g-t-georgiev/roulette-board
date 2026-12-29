@@ -1,7 +1,12 @@
 import { soundEngine } from './audio/soundEngine';
 import { RouletteCanvasRenderer } from './canvas/RouletteCanvasRenderer';
 import { type CanvasHotspot } from './canvas/tableGeometry';
-import { CHIP_DENOMINATIONS, RouletteGameEngine, STARTING_BALANCE } from './engine/rouletteEngine';
+import {
+  CHIP_DENOMINATIONS,
+  getWheelSequence,
+  RouletteGameEngine,
+  STARTING_BALANCE,
+} from './engine/rouletteEngine';
 import { formatMoney } from './format';
 import { RoundController } from './game/roundController';
 import { loadTable, saveTable } from './game/savedTable';
@@ -9,6 +14,7 @@ import { getElement } from './ui/dom';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
+import { Wheel } from './wheel/wheel';
 
 export interface MountedRouletteApp {
   engine: RouletteGameEngine;
@@ -63,6 +69,7 @@ export function mountRouletteApp(options?: {
     rebet: () => repeatBets(() => engine.rebetPlayer(), 'Repeated the last bets'),
     confirm: () => round.confirmTurn(),
     spin: () => round.spin(),
+    skipSpin: () => round.skipSpin(),
     selectChip: (value) => {
       selectedChipValue = value;
     },
@@ -73,8 +80,10 @@ export function mountRouletteApp(options?: {
     },
   });
 
+  const wheel = new Wheel();
   const renderer = new RouletteCanvasRenderer(
     canvas,
+    wheel,
     () => ({
       variant: engine.config.variant,
       laPartage: engine.config.laPartage,
@@ -92,7 +101,7 @@ export function mountRouletteApp(options?: {
       onHotspotClick: placeBet,
       onHotspotRightClick: undo,
       onHotspotFocus: ({ def }) => hud.setFeedback(`${def.label}, pays ${def.payoutRatio} to 1`),
-      onFretTick: () => soundEngine.playWheelTick(),
+      onBallHit: () => soundEngine.playWheelTick(),
     }
   );
 
@@ -103,11 +112,12 @@ export function mountRouletteApp(options?: {
     feedback: (text, tone) => hud.setFeedback(text, tone),
     changed: () => hud.sync(),
     botBetPlaced: () => soundEngine.playChipPlace(),
-    spinStarted: () => renderer.triggerSpinAnimation(),
-    ballDropped: (winningPocket) => {
-      renderer.triggerBallDrop(winningPocket, engine.config.variant);
-      soundEngine.playBallDrop();
+    spinStarted: () => wheel.launch(),
+    ballPlanned: (winningPocket) => {
+      const pockets = getWheelSequence(engine.config.variant);
+      return wheel.land(pockets.indexOf(winningPocket), pockets.length);
     },
+    spinSkipped: () => wheel.finish(),
     settled: (anyWinners) => {
       if (anyWinners) soundEngine.playWinChime();
       saveTable(engine);
@@ -124,6 +134,8 @@ export function mountRouletteApp(options?: {
       syncPause();
     },
     applied: ({ config, players }) => {
+      // The resting ball would sit between two pockets of the other wheel
+      if (config.variant !== engine.config.variant) wheel.hideBall();
       engine.updateConfig(config);
       engine.setPlayers(players);
       saveTable(engine);

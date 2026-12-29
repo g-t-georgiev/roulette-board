@@ -10,6 +10,8 @@ import {
   type RoundState,
   type WheelVariant,
 } from '../engine/rouletteEngine';
+import { type Wheel } from '../wheel/wheel';
+import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
 import {
   buildCanvasHotspots,
   clientToTablePoint,
@@ -40,7 +42,8 @@ export interface CanvasCallbacks {
   onHotspotRightClick: (hotspot: CanvasHotspot) => void;
   /** The keyboard moved to another bet spot. */
   onHotspotFocus: (hotspot: CanvasHotspot) => void;
-  onFretTick?: () => void;
+  /** The ball hit a deflector or a wall between two pockets. */
+  onBallHit?: (hit: BallHit) => void;
 }
 
 const ARROW_KEYS: Readonly<Record<string, Direction>> = {
@@ -83,18 +86,9 @@ export class RouletteCanvasRenderer {
   private rafId: number | null = null;
   private lastFrameTime = 0;
 
-  // Wheel & ball kinematics
-  private rotorAngle = 0;
-  private rotorSpeed = 0.22; // gentle idle drift rad/s
-  private ballAngle = 0;
-  private ballSpeed = 0;
-  private ballRadius = TABLE_METRICS.wheelOuterR * 0.86;
-  private ballVisible = false;
-  private ballLockedToPocket = false;
-  private targetPocketAngleOffset = 0;
-  private ballDropElapsed = 0;
   private ballTrail: BallTrailPoint[] = [];
-  private lastFretIndex = -1;
+  /** Set while the player turns the wheel by hand. */
+  private wheelGrab: { angle: number; time: number; speed: number } | null = null;
 
   // Dolly & sweep progress (0..1)
   private dollyDropProgress = 0;
@@ -103,6 +97,7 @@ export class RouletteCanvasRenderer {
 
   constructor(
     canvas: HTMLCanvasElement,
+    private readonly wheel: Wheel,
     getSnapshot: () => RendererSnapshot,
     callbacks: CanvasCallbacks
   ) {
@@ -140,27 +135,6 @@ export class RouletteCanvasRenderer {
     this.unbindEvents();
   }
 
-  public triggerSpinAnimation(): void {
-    this.rotorSpeed = 3.2;
-    this.ballVisible = true;
-    this.ballLockedToPocket = false;
-    this.ballAngle = -Math.PI / 2;
-    this.ballSpeed = -9.6; // counter-clockwise
-    this.ballRadius = TABLE_METRICS.wheelOuterR * 0.87;
-    this.ballTrail = [];
-    this.ballDropElapsed = 0;
-    this.dollyDropProgress = 0;
-    this.sweepProgress = 0;
-  }
-
-  public triggerBallDrop(winningPocket: PocketValue, variant: WheelVariant): void {
-    const seq = getWheelSequence(variant);
-    const idx = seq.indexOf(winningPocket);
-    const slice = (Math.PI * 2) / seq.length;
-    this.targetPocketAngleOffset = idx * slice;
-    this.ballDropElapsed = 0;
-  }
-
   private buildFeltGrainPattern(): void {
     const pCanvas = document.createElement('canvas');
     pCanvas.width = 64;
@@ -184,7 +158,50 @@ export class RouletteCanvasRenderer {
     return clientToTablePoint(clientX, clientY, this.canvas.getBoundingClientRect());
   }
 
+  /** Angle of a point around the wheel center, or null outside of the wheel. */
+  private getWheelAngle(point: { x: number; y: number }): number | null {
+    const { wheelCenter, wheelOuterR } = TABLE_METRICS;
+    const dx = point.x - wheelCenter.x;
+    const dy = point.y - wheelCenter.y;
+    return Math.hypot(dx, dy) <= wheelOuterR ? Math.atan2(dy, dx) : null;
+  }
+
+  private handlePointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || this.getSnapshot().roundState !== 'BETTING_OPEN') return;
+    const angle = this.getWheelAngle(this.toLogicalCoords(e.clientX, e.clientY));
+    if (angle === null) return;
+    this.wheelGrab = { angle, time: e.timeStamp, speed: 0 };
+    this.wheel.turnBy(0);
+    this.canvas.setPointerCapture?.(e.pointerId);
+  };
+
+  private dragWheel(grab: NonNullable<typeof this.wheelGrab>, e: PointerEvent): void {
+    const { wheelCenter } = TABLE_METRICS;
+    const pos = this.toLogicalCoords(e.clientX, e.clientY);
+    const angle = Math.atan2(pos.y - wheelCenter.y, pos.x - wheelCenter.x);
+    const turned = Math.atan2(Math.sin(angle - grab.angle), Math.cos(angle - grab.angle));
+    const seconds = Math.max(0.001, (e.timeStamp - grab.time) / 1000);
+    this.wheel.turnBy(turned);
+    this.wheelGrab = {
+      angle,
+      time: e.timeStamp,
+      speed: grab.speed * 0.4 + (turned / seconds) * 0.6,
+    };
+  }
+
+  private handlePointerUp = (e: PointerEvent): void => {
+    if (!this.wheelGrab) return;
+    // Holding still before letting go stops the wheel
+    const isFlick = e.timeStamp - this.wheelGrab.time < 80;
+    this.wheel.release(isFlick ? this.wheelGrab.speed : 0.01);
+    this.wheelGrab = null;
+  };
+
   private handlePointerMove = (e: PointerEvent): void => {
+    if (this.wheelGrab) {
+      this.dragWheel(this.wheelGrab, e);
+      return;
+    }
     const pos = this.toLogicalCoords(e.clientX, e.clientY);
     this.pointerPos = pos;
     const snap = this.getSnapshot();
@@ -192,7 +209,8 @@ export class RouletteCanvasRenderer {
 
     if (snap.roundState === 'BETTING_OPEN') {
       this.hoveredHotspot = hitTestHotspots(pos.x, pos.y, this.hotspots);
-      this.canvas.style.cursor = this.hoveredHotspot ? 'pointer' : 'default';
+      const isOverWheel = this.getWheelAngle(pos) !== null;
+      this.canvas.style.cursor = this.hoveredHotspot ? 'pointer' : isOverWheel ? 'grab' : 'default';
     } else {
       this.hoveredHotspot = null;
       this.canvas.style.cursor = 'default';
@@ -256,7 +274,10 @@ export class RouletteCanvasRenderer {
   private bindEvents(): void {
     this.canvas.addEventListener('keydown', this.handleKeyDown);
     this.canvas.addEventListener('blur', this.handlePointerLeave);
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
+    this.canvas.addEventListener('pointerup', this.handlePointerUp);
+    this.canvas.addEventListener('pointercancel', this.handlePointerUp);
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.addEventListener('click', this.handleClick);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
@@ -265,7 +286,10 @@ export class RouletteCanvasRenderer {
   private unbindEvents(): void {
     this.canvas.removeEventListener('keydown', this.handleKeyDown);
     this.canvas.removeEventListener('blur', this.handlePointerLeave);
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
+    this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+    this.canvas.removeEventListener('pointercancel', this.handlePointerUp);
     this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.removeEventListener('click', this.handleClick);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
@@ -284,104 +308,35 @@ export class RouletteCanvasRenderer {
     this.ensureHotspots(snap.variant);
     this.pulseClock += dt;
 
-    const { wheelOuterR } = TABLE_METRICS;
-    const trackR = wheelOuterR * 0.87;
-    const pocketR = wheelOuterR * 0.56;
-
-    if (snap.roundState === 'BETTING_OPEN') {
-      this.rotorSpeed = 0.14;
-      this.rotorAngle = (this.rotorAngle + this.rotorSpeed * dt) % (Math.PI * 2);
-      if (this.ballLockedToPocket) {
-        this.ballAngle = this.rotorAngle + this.targetPocketAngleOffset;
-      }
-      this.dollyDropProgress = Math.max(0, this.dollyDropProgress - dt * 4);
-      this.sweepProgress = 0;
-    } else if (snap.roundState === 'SPIN_INITIATED' || snap.roundState === 'NO_MORE_BETS') {
-      this.rotorAngle = (this.rotorAngle + this.rotorSpeed * dt) % (Math.PI * 2);
-      this.rotorSpeed = Math.max(2.3, this.rotorSpeed - dt * 0.25);
-
-      this.ballAngle += this.ballSpeed * dt;
-      this.ballSpeed = Math.min(-4.8, this.ballSpeed + dt * 1.4);
-      this.ballRadius = trackR;
+    for (const hit of this.wheel.advance()) this.callbacks.onBallHit?.(hit);
+    if (this.wheel.ballState === 'flying') {
       this.recordTrailPoint();
-      this.checkFretTick(snap.variant);
-    } else if (snap.roundState === 'BALL_DROP_AND_SETTLE') {
-      this.rotorAngle = (this.rotorAngle + this.rotorSpeed * dt) % (Math.PI * 2);
-      this.rotorSpeed = Math.max(0.65, this.rotorSpeed - dt * 0.75);
-
-      this.ballDropElapsed += dt;
-      const dropDuration = 1.65;
-      const t = Math.min(1, this.ballDropElapsed / dropDuration);
-
-      if (t < 0.72) {
-        // Spiraling down across diamond deflectors with realistic bounce jitter
-        const spiralT = t / 0.72;
-        const bounce = Math.sin(spiralT * Math.PI * 5) * (1 - spiralT) * 7;
-        this.ballRadius = trackR - (trackR - pocketR) * (spiralT * 0.88) + bounce;
-        this.ballSpeed = -4.8 + spiralT * 4.2;
-        this.ballAngle += this.ballSpeed * dt;
-        this.recordTrailPoint();
-        this.checkFretTick(snap.variant);
-      } else if (!this.ballLockedToPocket) {
-        // Smoothly snap into the exact winning pocket angle on the rotor
-        const settleT = (t - 0.72) / 0.28;
-        const targetAbs = this.rotorAngle + this.targetPocketAngleOffset;
-        const diff = this.shortestAngleDiff(this.ballAngle, targetAbs);
-        this.ballAngle += diff * Math.min(1, settleT * 0.45 + 0.15);
-        this.ballRadius = pocketR + (1 - settleT) * 8;
-        this.ballTrail = [];
-        if (t >= 0.98) {
-          this.ballLockedToPocket = true;
-          this.ballAngle = targetAbs;
-          this.ballRadius = pocketR;
-        }
-      } else {
-        this.ballAngle = this.rotorAngle + this.targetPocketAngleOffset;
-        this.ballRadius = pocketR;
-      }
-    } else if (snap.roundState === 'DOLLY_PLACEMENT') {
-      this.rotorSpeed = Math.max(0.15, this.rotorSpeed - dt * 0.6);
-      this.rotorAngle = (this.rotorAngle + this.rotorSpeed * dt) % (Math.PI * 2);
-      this.ballLockedToPocket = true;
-      this.ballAngle = this.rotorAngle + this.targetPocketAngleOffset;
-      this.ballRadius = pocketR;
+    } else {
       this.ballTrail = [];
-      this.dollyDropProgress = Math.min(1, this.dollyDropProgress + dt * 3.5);
-    } else if (snap.roundState === 'SWEEP_AND_PAYOUT') {
-      this.rotorSpeed = 0.14;
-      this.rotorAngle = (this.rotorAngle + this.rotorSpeed * dt) % (Math.PI * 2);
-      this.ballAngle = this.rotorAngle + this.targetPocketAngleOffset;
-      this.dollyDropProgress = 1;
-      this.sweepProgress = Math.min(1, this.sweepProgress + dt * 1.15);
     }
+
+    const hasResult =
+      snap.roundState === 'DOLLY_PLACEMENT' || snap.roundState === 'SWEEP_AND_PAYOUT';
+    this.dollyDropProgress = hasResult
+      ? Math.min(1, this.dollyDropProgress + dt * 3.5)
+      : Math.max(0, this.dollyDropProgress - dt * 4);
+    this.sweepProgress =
+      snap.roundState === 'SWEEP_AND_PAYOUT' ? Math.min(1, this.sweepProgress + dt * 1.15) : 0;
   }
 
-  private shortestAngleDiff(from: number, to: number): number {
-    let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
-    if (diff < -Math.PI) diff += Math.PI * 2;
-    return diff;
+  /** Where the ball is on the canvas. A ball in the air looks closer, so it moves up a little. */
+  private getBallPoint(): BallTrailPoint {
+    const { wheelCenter, wheelOuterR } = TABLE_METRICS;
+    const r = this.wheel.ballR * wheelOuterR;
+    return {
+      x: wheelCenter.x + Math.cos(this.wheel.ballAngle) * r,
+      y: wheelCenter.y + Math.sin(this.wheel.ballAngle) * r - this.wheel.ballZ * wheelOuterR * 0.6,
+    };
   }
 
   private recordTrailPoint(): void {
-    const { wheelCenter } = TABLE_METRICS;
-    const x = wheelCenter.x + Math.cos(this.ballAngle) * this.ballRadius;
-    const y = wheelCenter.y + Math.sin(this.ballAngle) * this.ballRadius;
-    this.ballTrail.push({ x, y });
-    if (this.ballTrail.length > 7) {
-      this.ballTrail.shift();
-    }
-  }
-
-  private checkFretTick(variant: WheelVariant): void {
-    if (!this.callbacks.onFretTick) return;
-    const count = getWheelSequence(variant).length;
-    const relAngle =
-      (((this.ballAngle - this.rotorAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    const fret = Math.floor((relAngle / (Math.PI * 2)) * count);
-    if (fret !== this.lastFretIndex) {
-      this.lastFretIndex = fret;
-      this.callbacks.onFretTick();
-    }
+    this.ballTrail.push(this.getBallPoint());
+    if (this.ballTrail.length > 7) this.ballTrail.shift();
   }
 
   private draw(): void {
@@ -675,8 +630,8 @@ export class RouletteCanvasRenderer {
     ctx.stroke();
 
     // 8 Metallic Diamond Deflectors along sloped apron
-    const deflectorR = wheelOuterR * 0.78;
-    for (let i = 0; i < 8; i++) {
+    const deflectorR = wheelOuterR * WHEEL_SHAPE.deflectorR;
+    for (let i = 0; i < WHEEL_SHAPE.deflectorCount; i++) {
       const ang = (i * Math.PI) / 4;
       const dx = cx + Math.cos(ang) * deflectorR;
       const dy = cy + Math.sin(ang) * deflectorR;
@@ -709,13 +664,13 @@ export class RouletteCanvasRenderer {
     // Spinning Rotor (Wheel Head)
     const seq = getWheelSequence(variant);
     const slice = (Math.PI * 2) / seq.length;
-    const outerPocketR = wheelOuterR * 0.71;
-    const numberBandInnerR = wheelOuterR * 0.56;
-    const innerPocketR = wheelOuterR * 0.45;
+    const outerPocketR = wheelOuterR * WHEEL_SHAPE.headR;
+    const numberBandInnerR = wheelOuterR * WHEEL_SHAPE.pocketOuterR;
+    const innerPocketR = wheelOuterR * WHEEL_SHAPE.pocketInnerR;
 
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(this.rotorAngle);
+    ctx.rotate(this.wheel.headAngle);
 
     seq.forEach((pocket, idx) => {
       const startA = idx * slice - slice / 2;
@@ -820,7 +775,7 @@ export class RouletteCanvasRenderer {
     ctx.restore();
 
     // Ivory Ball + Motion Trail
-    if (this.ballVisible) {
+    if (this.wheel.ballState !== 'hidden') {
       for (let i = 0; i < this.ballTrail.length; i++) {
         const pt = this.ballTrail[i];
         const alpha = ((i + 1) / (this.ballTrail.length + 1)) * 0.35;
@@ -830,12 +785,12 @@ export class RouletteCanvasRenderer {
         ctx.fill();
       }
 
-      const bx = cx + Math.cos(this.ballAngle) * this.ballRadius;
-      const by = cy + Math.sin(this.ballAngle) * this.ballRadius;
+      const { x: bx, y: by } = this.getBallPoint();
+      const lift = this.wheel.ballZ * wheelOuterR;
 
       // Ball shadow
       ctx.beginPath();
-      ctx.arc(bx + 2, by + 2.5, 6, 0, Math.PI * 2);
+      ctx.arc(bx + 2 + lift * 0.4, by + 2.5 + lift, 6, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fill();
 

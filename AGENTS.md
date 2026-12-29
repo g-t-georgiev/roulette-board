@@ -30,6 +30,7 @@ Workflow:
 
 - `src/engine/`: rules, bets, turns, and settlement. Keep it free of DOM and UI dependencies.
 - `src/canvas/`: table drawing, wheel and ball animation, and bet hotspot geometry.
+- `src/wheel/`: physics of the ball and the wheel head. The engine draws the number first, then a throw that lands on it is searched for.
 - `src/audio/`: synthesized sound effects.
 - `src/game/`: round flow with its timers, bots, result texts, and the saved table. It reports to the screen through callbacks and never touches the DOM.
 - `src/ui/`: the HUD around the table and the setup dialog. The markup is in `index.html`.

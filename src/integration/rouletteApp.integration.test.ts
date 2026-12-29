@@ -7,6 +7,8 @@ import { buildCanvasHotspots } from '../canvas/tableGeometry';
 import { BETTING_SECONDS } from '../game/roundController';
 
 const NOOP = () => {};
+/** Longer than any round, from the spin until the next bets. */
+const FULL_ROUND = 20_000;
 
 function loadBodyFromIndexHtml(): string {
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -273,8 +275,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     expect(getEl('btn-spin', HTMLButtonElement).disabled).toBe(true);
     expect(getEl('btn-setup', HTMLButtonElement).disabled).toBe(true);
 
-    // Advance through full spin state machine (550 + 1150 + 1750 + 1250 + 1900 = 6600ms)
-    vi.advanceTimersByTime(7000);
+    vi.advanceTimersByTime(FULL_ROUND);
 
     expect(mounted.engine.roundState).toBe('BETTING_OPEN');
     expect(mounted.engine.history).toHaveLength(1);
@@ -338,7 +339,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     expect(mounted.engine.roundState).toBe('BETTING_OPEN');
 
     clickButton('btn-close-setup');
-    vi.advanceTimersByTime(8_000);
+    vi.advanceTimersByTime(FULL_ROUND);
     expect(mounted.engine.history).toHaveLength(1);
     expect(mounted.engine.roundState).toBe('BETTING_OPEN');
   });
@@ -385,7 +386,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     clickSpot('red');
     clickSpot('red');
     clickButton('btn-spin');
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(FULL_ROUND);
     expect(feedback()).toBe('Player 1 lost $5 and got $5 back');
   });
 
@@ -407,7 +408,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     applySetup(useOpenTable);
     clickSpot('red');
     clickButton('btn-spin');
-    vi.advanceTimersByTime(8_000);
+    vi.advanceTimersByTime(FULL_ROUND);
     mounted.destroy();
 
     mounted = mountRouletteApp();
@@ -467,5 +468,24 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     turnPhone(false);
     vi.advanceTimersByTime(1_000);
     expect(mounted.engine.getPlayerActiveStake('p2')).toBeGreaterThan(0);
+  });
+
+  it('skips the spin at any moment and still pays the drawn number', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(useOpenTable);
+    // Before the draw, on the track, and close to the end
+    for (const [round, wait] of [100, 2_000, 7_000].entries()) {
+      clickSpot('red');
+      clickButton('btn-spin');
+      vi.advanceTimersByTime(wait);
+      expect(engine.roundState).not.toBe('DOLLY_PLACEMENT');
+      clickButton('btn-skip');
+      expect(engine.roundState).toBe('DOLLY_PLACEMENT');
+      vi.advanceTimersByTime(5_000);
+      expect(engine.history).toHaveLength(round + 1);
+      expect(engine.history[0].pocket).toBe(32);
+      expect(engine.players[0].balance).toBe(1005 + round * 5);
+    }
   });
 });
