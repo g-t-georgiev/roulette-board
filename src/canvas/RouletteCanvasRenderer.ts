@@ -50,6 +50,14 @@ const ARROW_KEYS: Readonly<Record<string, Direction>> = {
   ArrowDown: 'down',
 };
 
+/**
+ * A real 39 mm chip is about half as wide as a number cell, which is a radius of 15 here.
+ * These are a third larger, so that their numbers stay readable on a phone.
+ */
+const CHIP_RADIUS = 20;
+/** Distance between the chips of different players on the same spot. */
+const SHARED_SPOT_STEP = 13;
+
 /** Spins needed before the hot and cold numbers mean anything. */
 const MIN_SPINS_FOR_STATS = 10;
 
@@ -378,9 +386,11 @@ export class RouletteCanvasRenderer {
 
   private draw(): void {
     const { canvasW, canvasH } = TABLE_METRICS;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const targetW = Math.round(canvasW * dpr);
-    const targetH = Math.round(canvasH * dpr);
+    // Match the pixels on screen. A canvas that the browser has to shrink or stretch is blurry.
+    const shownW = (this.canvas.clientWidth || canvasW) * (window.devicePixelRatio || 1);
+    const targetW = Math.round(Math.min(shownW, canvasW * 2));
+    const scale = targetW / canvasW;
+    const targetH = Math.round(canvasH * scale);
 
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
       this.canvas.width = targetW;
@@ -389,7 +399,7 @@ export class RouletteCanvasRenderer {
 
     const ctx = this.ctx;
     ctx.save();
-    ctx.scale(dpr, dpr);
+    ctx.scale(scale, scale);
     ctx.clearRect(0, 0, canvasW, canvasH);
 
     const snap = this.getSnapshot();
@@ -560,7 +570,7 @@ export class RouletteCanvasRenderer {
       const cx = chipFloatRect.x + rackSpacing * (idx + 0.5);
       const cy = chipFloatRect.y + chipFloatRect.h / 2;
       for (let stack = 0; stack < 3; stack++) {
-        this.drawCasinoChip(ctx, cx, cy - stack * 3, 15, val, '#d4af37', false);
+        this.drawCasinoChip(ctx, cx, cy + 3 - stack * 3, CHIP_RADIUS, val, '#d4af37', false);
       }
     });
 
@@ -1011,7 +1021,15 @@ export class RouletteCanvasRenderer {
     // Target indicator & Ghost chip at hotspot center
     ctx.save();
     ctx.globalAlpha = 0.72;
-    this.drawCasinoChip(ctx, h.x, h.y, 14, snap.selectedChipValue, snap.activePlayer.color, true);
+    this.drawCasinoChip(
+      ctx,
+      h.x,
+      h.y,
+      CHIP_RADIUS,
+      snap.selectedChipValue,
+      snap.activePlayer.color,
+      true
+    );
     ctx.restore();
 
     // Tooltip preview
@@ -1075,7 +1093,11 @@ export class RouletteCanvasRenderer {
       }
     }
 
-    // Track stack offset when multiple players bet the same hotspot
+    // Chips of several players on one spot are spread out around its center
+    const playersOnSpot = new Map<string, number>();
+    for (const { hotspotId } of groups.values()) {
+      playersOnSpot.set(hotspotId, (playersOnSpot.get(hotspotId) ?? 0) + 1);
+    }
     const hotspotPlayerIndex = new Map<string, number>();
 
     for (const g of groups.values()) {
@@ -1089,8 +1111,9 @@ export class RouletteCanvasRenderer {
       const sameSpotIdx = hotspotPlayerIndex.get(g.hotspotId) ?? 0;
       hotspotPlayerIndex.set(g.hotspotId, sameSpotIdx + 1);
 
-      let drawX = hotspot.x + sameSpotIdx * 10;
-      let drawY = hotspot.y - sameSpotIdx * 4;
+      const spread = sameSpotIdx - ((playersOnSpot.get(g.hotspotId) ?? 1) - 1) / 2;
+      let drawX = hotspot.x + spread * SHARED_SPOT_STEP;
+      let drawY = hotspot.y - spread * 4;
 
       if (snap.roundState === 'SWEEP_AND_PAYOUT') {
         const trayX = TABLE_METRICS.chipFloatRect.x + TABLE_METRICS.chipFloatRect.w / 2;
@@ -1103,9 +1126,9 @@ export class RouletteCanvasRenderer {
           ctx.globalAlpha = Math.max(0, 1 - this.sweepProgress);
         } else {
           // Draw payout stack sliding out from dealer tray to the winning spot
-          const payX = trayX + (drawX + 16 - trayX) * this.sweepProgress;
+          const payX = trayX + (drawX + 22 - trayX) * this.sweepProgress;
           const payY = trayY + (drawY - 6 - trayY) * this.sweepProgress;
-          this.drawCasinoChip(ctx, payX, payY, 14, g.totalStake, playerColor, false);
+          this.drawCasinoChip(ctx, payX, payY, CHIP_RADIUS, g.totalStake, playerColor, false);
         }
       }
 
@@ -1115,8 +1138,8 @@ export class RouletteCanvasRenderer {
           ctx,
           drawX,
           drawY - s * 3,
-          14,
-          s === stackCount - 1 ? g.totalStake : g.totalStake,
+          CHIP_RADIUS,
+          g.totalStake,
           playerColor,
           false
         );
@@ -1236,7 +1259,7 @@ export class RouletteCanvasRenderer {
 
     // Inner inlay circle
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.68, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius * 0.74, 0, Math.PI * 2);
     ctx.fillStyle = '#f8fafc';
     ctx.fill();
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
@@ -1245,10 +1268,12 @@ export class RouletteCanvasRenderer {
 
     // Denomination label
     ctx.fillStyle = '#0f172a';
-    ctx.font = `800 ${value >= 100 ? 8.5 : 9.5}px ui-monospace, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const label = value >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value);
+    // As large as fits inside the inlay
+    const fontSize = radius * (label.length <= 2 ? 0.95 : label.length === 3 ? 0.72 : 0.58);
+    ctx.font = `800 ${fontSize}px "Chronica Pro", ui-sans-serif, sans-serif`;
     ctx.fillText(label, cx, cy + 0.5);
 
     ctx.restore();
