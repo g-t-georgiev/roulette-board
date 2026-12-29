@@ -34,6 +34,27 @@ function createWheel(seed = 1) {
   return { clock, wheel: new Wheel(() => clock.now, createRandom(seed)) };
 }
 
+/** Plays one whole spin with the given time between frames. */
+const playAt = (frameTime: number) => {
+  const { clock, wheel } = createWheel(7);
+  const runUntil = (end: number) => {
+    while (clock.now + frameTime < end) {
+      clock.now += frameTime;
+      wheel.advance();
+    }
+    clock.now = end;
+    wheel.advance();
+  };
+  wheel.turnBy(0.2);
+  wheel.release(5);
+  runUntil(2);
+  wheel.launch();
+  runUntil(2.55);
+  const { settle } = wheel.land(20, 37);
+  runUntil(2.55 + settle + 1);
+  return [settle, wheel.headAngle, wheel.ballAngle];
+};
+
 describe('ball physics', () => {
   it.each([37, 38])('reaches every pocket of a wheel with %i pockets', (pocketCount) => {
     const random = createRandom(pocketCount);
@@ -106,5 +127,12 @@ describe('wheel', () => {
     wheel.land(3, 37);
     wheel.finish();
     expect(getPocketUnderBall(wheel, 37)).toBe(3);
+  });
+
+  it('moves the same way at every frame rate', () => {
+    const at60 = playAt(1 / 60);
+    for (const other of [playAt(1 / 24), playAt(1 / 144)]) {
+      other.forEach((value, i) => expect(value).toBeCloseTo(at60[i], 6));
+    }
   });
 });

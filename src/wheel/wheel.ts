@@ -1,8 +1,9 @@
 import {
   FRAME_SIZE,
-  FRAME_STEP,
   planFlight,
   slowHead,
+  STEP,
+  TRACK_DRAG,
   WHEEL_SHAPE,
   type BallHit,
   type Flight,
@@ -13,6 +14,8 @@ const IDLE_SPEED = 0.14;
 const MIN_SPIN_SPEED = 2;
 const MAX_SPIN_SPEED = 3.4;
 const MAX_FLICK_SPEED = 9;
+/** After a longer break, e.g. in a background tab, the wheel just goes on from where it was. */
+const MAX_CATCH_UP = 5;
 
 export interface FlightTimes {
   /** Seconds from now until the ball leaves the track. */
@@ -21,7 +24,12 @@ export interface FlightTimes {
   settle: number;
 }
 
-/** The moving wheel: turns the head, throws the ball, and plays the planned flight. */
+/**
+ * The moving wheel: turns the head, throws the ball, and plays the planned flight.
+ *
+ * All motion runs in fixed steps, so it does not depend on the frame rate. The public values are
+ * blended between two steps to stay smooth on any screen.
+ */
 export class Wheel {
   public headAngle = 0;
   public ballAngle = 0;
@@ -31,7 +39,10 @@ export class Wheel {
 
   private headSpeed = IDLE_SPEED;
   private ballSpeed = 0;
-  private lastTime: number;
+  /** The time that the simulation has reached. It is at most one step behind the clock. */
+  private simTime: number;
+  private headBase = 0;
+  private ballBase = 0;
   private isHeld = false;
   private flight: Flight | null = null;
   private flightStart = 0;
@@ -42,30 +53,47 @@ export class Wheel {
     private readonly now: () => number = () => performance.now() / 1000,
     private readonly random: () => number = Math.random
   ) {
-    this.lastTime = now();
+    this.simTime = now();
   }
 
   /** Moves everything to the current time and returns the ball hits since the last call. */
   public advance(): BallHit[] {
     const now = this.now();
-    const dt = Math.max(0, now - this.lastTime);
-    this.lastTime = now;
-
     if (this.flight) return this.playFlight(this.flight, now - this.flightStart);
-    if (this.isHeld) return [];
 
-    const headBefore = this.headAngle;
+    if (now - this.simTime > MAX_CATCH_UP) this.simTime = now - MAX_CATCH_UP;
+    while (this.simTime + STEP <= now) {
+      this.simTime += STEP;
+      this.step();
+    }
+    this.show(Math.max(0, now - this.simTime));
+    return [];
+  }
+
+  private step(): void {
+    if (this.isHeld) return;
     if (this.ballState === 'flying') {
-      this.headSpeed = slowHead(this.headSpeed, dt);
-      this.ballAngle += this.ballSpeed * dt;
+      this.headSpeed = slowHead(this.headSpeed, STEP);
+      this.ballSpeed -= TRACK_DRAG * this.ballSpeed * Math.abs(this.ballSpeed) * STEP;
+      this.ballBase += this.ballSpeed * STEP;
     } else {
       // Between rounds the wheel slows down to a gentle drift
       const idle = Math.sign(this.headSpeed || 1) * IDLE_SPEED;
-      this.headSpeed = idle + (this.headSpeed - idle) * Math.exp(-0.7 * dt);
+      this.headSpeed = idle + (this.headSpeed - idle) * Math.exp(-0.7 * STEP);
+      if (this.ballState === 'resting') this.ballBase += this.headSpeed * STEP;
     }
-    this.headAngle += this.headSpeed * dt;
-    if (this.ballState === 'resting') this.ballAngle += this.headAngle - headBefore;
-    return [];
+    this.headBase += this.headSpeed * STEP;
+  }
+
+  /** Sets the visible angles, a part of a step after the simulated ones. */
+  private show(ahead: number): void {
+    const headAhead = this.isHeld ? 0 : this.headSpeed * ahead;
+    this.headAngle = this.headBase + headAhead;
+    if (this.ballState === 'flying') {
+      this.ballAngle = this.ballBase + this.ballSpeed * ahead;
+    } else {
+      this.ballAngle = this.ballBase + headAhead;
+    }
   }
 
   /** Spins the head, keeping its direction, and throws the ball the other way. */
@@ -76,20 +104,21 @@ export class Wheel {
     const speed = Math.min(MAX_SPIN_SPEED, Math.max(MIN_SPIN_SPEED, Math.abs(this.headSpeed)));
     this.headSpeed = direction * (speed + this.random() * 0.4);
     this.ballSpeed = -direction * (8.5 + this.random() * 2.5);
-    this.ballAngle = -Math.PI / 2;
+    this.ballBase = -Math.PI / 2;
     this.ballR = WHEEL_SHAPE.trackR;
     this.ballZ = 0;
     this.ballState = 'flying';
     this.flight = null;
+    this.show(0);
   }
 
   /** Plans the rest of the throw so that the ball ends in the given pocket. */
   public land(pocketIndex: number, pocketCount: number): FlightTimes {
     this.advance();
     const start: MotionState = {
-      headAngle: this.headAngle,
+      headAngle: this.headBase,
       headSpeed: this.headSpeed,
-      ballAngle: this.ballAngle,
+      ballAngle: this.ballBase,
       ballSpeed: this.ballSpeed,
       ballR: this.ballR,
       ballRSpeed: 0,
@@ -97,7 +126,7 @@ export class Wheel {
       ballZSpeed: 0,
     };
     this.flight = planFlight(start, pocketIndex, pocketCount, this.random);
-    this.flightStart = this.now();
+    this.flightStart = this.simTime;
     this.nextHit = 0;
     return { drop: this.flight.dropTime, settle: this.flight.settleTime };
   }
@@ -116,8 +145,9 @@ export class Wheel {
   public turnBy(angle: number): void {
     if (this.ballState === 'flying') return;
     this.isHeld = true;
-    this.headAngle += angle;
-    if (this.ballState === 'resting') this.ballAngle += angle;
+    this.headBase += angle;
+    this.ballBase += angle;
+    this.show(0);
   }
 
   /** Lets go of the head with the given speed. */
@@ -130,7 +160,7 @@ export class Wheel {
   }
 
   private playFlight(flight: Flight, time: number): BallHit[] {
-    const position = Math.min(time / FRAME_STEP, flight.frameCount) - 1;
+    const position = Math.min(time / STEP, flight.frameCount) - 1;
     if (position < 0) return [];
     const index = Math.floor(position);
     const next = Math.min(index + 1, flight.frameCount - 1);
@@ -150,6 +180,9 @@ export class Wheel {
     }
     if (position >= flight.frameCount - 1) {
       this.headSpeed = flight.end.headSpeed;
+      this.headBase = flight.end.headAngle;
+      this.ballBase = flight.end.ballAngle;
+      this.simTime = Math.min(this.now(), this.flightStart + flight.settleTime);
       this.ballState = 'resting';
       this.flight = null;
     }
