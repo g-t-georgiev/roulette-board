@@ -131,6 +131,13 @@ export class Wheel {
     return { drop: this.flight.dropTime, settle: this.flight.settleTime };
   }
 
+  /** Turns per second while the ball rolls on the fixed part of the wheel, otherwise 0. */
+  public get rollingSpeed(): number {
+    const isRolling =
+      this.ballState === 'flying' && this.ballZ === 0 && this.ballR > WHEEL_SHAPE.headR;
+    return isRolling ? Math.abs(this.ballSpeed) / (Math.PI * 2) : 0;
+  }
+
   /** Seconds until the ball leaves the track, negative after that. Null without a planned flight. */
   public get timeToDrop(): number | null {
     return this.flight ? this.flightStart + this.flight.dropTime - this.now() : null;
@@ -177,6 +184,10 @@ export class Wheel {
     this.ballAngle = at(1);
     this.ballR = at(2);
     this.ballZ = at(3);
+    if (index > 0) {
+      const before = flight.frames[(index - 1) * FRAME_SIZE + 1];
+      this.ballSpeed = (flight.frames[index * FRAME_SIZE + 1] - before) / STEP;
+    }
 
     const hits: BallHit[] = [];
     while (this.nextHit < flight.hits.length && flight.hits[this.nextHit].time <= time) {

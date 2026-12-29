@@ -135,4 +135,23 @@ describe('wheel', () => {
       other.forEach((value, i) => expect(value).toBeCloseTo(at60[i], 6));
     }
   });
+
+  it('rolls slower and slower, and stops rolling in the pocket', () => {
+    const { clock, wheel } = createWheel();
+    expect(wheel.rollingSpeed).toBe(0);
+    wheel.launch();
+    const { drop, settle } = wheel.land(8, 37);
+    let last = wheel.rollingSpeed;
+    expect(last).toBeGreaterThan(1);
+    for (let time = 0.5; time < drop; time += 0.5) {
+      clock.now = time;
+      wheel.advance();
+      expect(wheel.rollingSpeed).toBeLessThan(last);
+      expect(wheel.rollingSpeed).toBeGreaterThan(0);
+      last = wheel.rollingSpeed;
+    }
+    clock.now = settle + 0.1;
+    wheel.advance();
+    expect(wheel.rollingSpeed).toBe(0);
+  });
 });
