@@ -804,4 +804,27 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     expect(getEl('cfg-match', HTMLSelectElement).value).toBe('');
     expect(window.localStorage.getItem('roulette-board:match')).toBe('null');
   });
+
+  it('remembers the style of a bot, which speaks only after a win', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(() => {
+      useOpenTable();
+      const [, role] = document.querySelectorAll<HTMLSelectElement>('#player-config-list select');
+      role.value = 'martingale';
+      role.dispatchEvent(new Event('change'));
+    });
+    vi.advanceTimersByTime(1000);
+    expect(mounted.engine.bets.map((bet) => [bet.type, bet.stake])).toEqual([['red', 10]]);
+    expect(document.querySelector('.seat-remark')).toBeNull();
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(mounted.engine, 'SWEEP_AND_PAYOUT');
+    expect(document.querySelector('.seat-remark')?.textContent).toBe('Red, as planned.');
+    waitFor(mounted.engine, 'BETTING_OPEN');
+    expect(document.querySelector('.seat-remark')).toBeNull();
+
+    mounted.destroy();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(mounted.engine.players[1].botStyle).toBe('martingale');
+  });
 });

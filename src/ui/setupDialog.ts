@@ -1,15 +1,20 @@
 import {
   STARTING_BALANCE,
+  type BotStyle,
   type PlayerSetup,
   type RouletteGameEngine,
   type TableConfig,
   type ZeroRule,
 } from '../engine/rouletteEngine';
 import { formatMoney } from '../format';
+import { BOT_STYLES, isBotStyle } from '../game/bots';
 import { MATCHES } from '../game/match';
 import { createElement, getElement } from './dom';
 
 export const PLAYER_COLORS = ['#EAB308', '#38BDF8', '#F472B6', '#A78BFA'] as const;
+
+/** Styles of the bots on seats that were empty before. */
+const NEW_BOT_STYLES: readonly BotStyle[] = ['casual', 'cautious', 'highRoller', 'martingale'];
 
 const ZERO_RULES: readonly ZeroRule[] = ['none', 'laPartage', 'enPrison'];
 
@@ -42,13 +47,17 @@ function createPlayerRow(draft: PlayerSetup, idx: number): HTMLElement {
 
   const humanOption = createElement('option', '', 'Human');
   humanOption.value = 'human';
-  const botOption = createElement('option', '', 'Bot');
-  botOption.value = 'bot';
-  const roleSelect = createElement('select', 'field-input', humanOption, botOption);
-  roleSelect.value = draft.isBot ? 'bot' : 'human';
+  const botOptions = Object.entries(BOT_STYLES).map(([style, { label }]) => {
+    const option = createElement('option', '', label);
+    option.value = style;
+    return option;
+  });
+  const roleSelect = createElement('select', 'field-input', humanOption, ...botOptions);
+  roleSelect.value = draft.isBot ? (draft.botStyle ?? 'casual') : 'human';
   roleSelect.setAttribute('aria-label', `Type of player ${idx + 1}`);
   roleSelect.addEventListener('change', () => {
-    draft.isBot = roleSelect.value === 'bot';
+    draft.isBot = roleSelect.value !== 'human';
+    draft.botStyle = isBotStyle(roleSelect.value) ? roleSelect.value : undefined;
   });
 
   return createElement('div', 'player-config-row', swatch, nameInput, roleSelect);
@@ -117,6 +126,7 @@ export function createSetupDialog(
         name: player?.name ?? `Player ${idx + 1}`,
         color,
         isBot: player?.isBot ?? true,
+        botStyle: player ? player.botStyle : NEW_BOT_STYLES[idx],
       };
     });
     syncMatch();
@@ -168,11 +178,12 @@ export function createSetupDialog(
           ZERO_RULES.find((rule) => variant === 'european' && rule === zeroRuleSelect.value) ??
           'none',
       },
-      players: drafts.slice(0, seatCount).map(({ id, name, color, isBot }) => ({
+      players: drafts.slice(0, seatCount).map(({ id, name, color, isBot, botStyle }) => ({
         id,
         name,
         color,
         isBot,
+        botStyle,
         balance: resetBankrolls ? STARTING_BALANCE : undefined,
       })),
     });
