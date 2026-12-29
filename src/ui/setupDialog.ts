@@ -5,6 +5,8 @@ import {
   type TableConfig,
   type ZeroRule,
 } from '../engine/rouletteEngine';
+import { formatMoney } from '../format';
+import { MATCHES } from '../game/match';
 import { createElement, getElement } from './dom';
 
 export const PLAYER_COLORS = ['#EAB308', '#38BDF8', '#F472B6', '#A78BFA'] as const;
@@ -14,6 +16,8 @@ const ZERO_RULES: readonly ZeroRule[] = ['none', 'laPartage', 'enPrison'];
 export interface SetupResult {
   config: Pick<TableConfig, 'variant' | 'turnMode' | 'zeroRule' | 'luckyNumbers'>;
   players: PlayerSetup[];
+  /** Empty for free play. */
+  matchId: string;
 }
 
 export interface SetupDialogEvents {
@@ -53,6 +57,7 @@ function createPlayerRow(draft: PlayerSetup, idx: number): HTMLElement {
 /** Table rules and seats. Returns a function that removes its listeners. */
 export function createSetupDialog(
   engine: RouletteGameEngine,
+  getMatchId: () => string,
   events: SetupDialogEvents
 ): () => void {
   const dialog = getElement('setup-dialog', HTMLDialogElement);
@@ -60,6 +65,8 @@ export function createSetupDialog(
   const btnOpen = getElement('btn-setup', HTMLButtonElement);
   const btnClose = getElement('btn-close-setup', HTMLButtonElement);
   const btnReset = getElement('btn-reset-bankrolls', HTMLButtonElement);
+  const matchSelect = getElement('cfg-match', HTMLSelectElement);
+  const matchHint = getElement('match-hint', HTMLElement);
   const variantSelect = getElement('cfg-variant', HTMLSelectElement);
   const turnModeSelect = getElement('cfg-turn-mode', HTMLSelectElement);
   const zeroRuleSelect = getElement('cfg-zero-rule', HTMLSelectElement);
@@ -70,6 +77,21 @@ export function createSetupDialog(
     seatCountControl.querySelectorAll<HTMLButtonElement>('.seg-btn')
   );
   const resetLabel = btnReset.textContent;
+
+  const freePlay = createElement('option', '', 'Free Play');
+  freePlay.value = '';
+  matchSelect.replaceChildren(
+    freePlay,
+    ...MATCHES.map(({ id, spins, goal }) => {
+      const option = createElement(
+        'option',
+        '',
+        `Challenge: ${formatMoney(goal)} in ${spins} spins`
+      );
+      option.value = id;
+      return option;
+    })
+  );
 
   let isOpen = false;
   let resetBankrolls = false;
@@ -82,6 +104,7 @@ export function createSetupDialog(
     resetBankrolls = false;
     btnReset.disabled = false;
     btnReset.textContent = resetLabel;
+    matchSelect.value = getMatchId();
     variantSelect.value = engine.config.variant;
     turnModeSelect.value = engine.config.turnMode;
     zeroRuleSelect.value = engine.config.zeroRule;
@@ -96,6 +119,7 @@ export function createSetupDialog(
         isBot: player?.isBot ?? true,
       };
     });
+    syncMatch();
     syncVariant();
     syncSeats();
     dialog.showModal();
@@ -107,6 +131,10 @@ export function createSetupDialog(
     if (!isOpen) return;
     isOpen = false;
     events.cancelled();
+  }
+
+  function syncMatch(): void {
+    matchHint.hidden = matchSelect.value === '';
   }
 
   function syncVariant(): void {
@@ -131,6 +159,7 @@ export function createSetupDialog(
     dialog.close();
     const variant = variantSelect.value === 'american' ? 'american' : 'european';
     events.applied({
+      matchId: matchSelect.value,
       config: {
         variant,
         turnMode: turnModeSelect.value === 'simultaneous' ? 'simultaneous' : 'sequential',
@@ -154,6 +183,7 @@ export function createSetupDialog(
   btnOpen.addEventListener('click', open, { signal });
   btnClose.addEventListener('click', () => dialog.close(), { signal });
   dialog.addEventListener('close', handleClosed, { signal });
+  matchSelect.addEventListener('change', syncMatch, { signal });
   variantSelect.addEventListener('change', syncVariant, { signal });
   form.addEventListener('submit', apply, { signal });
   btnReset.addEventListener(

@@ -21,6 +21,8 @@ export interface RoundEvents {
   spinSkipped: () => void;
   /** Bets are paid. Returns how many seconds the croupier needs to move the chips. */
   settled: (anyWinners: boolean) => number;
+  /** The table is clear again. Betting opens right after this. */
+  roundFinished: () => void;
 }
 
 /** Time to bet at the open table, counted from the first human bet. */
@@ -164,6 +166,7 @@ export class RoundController {
     this.events.changed();
     this.schedule(() => {
       this.engine.cleanupRound();
+      this.events.roundFinished();
       this.openBetting();
     }, seconds * 1000);
   }

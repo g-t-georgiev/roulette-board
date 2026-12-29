@@ -751,4 +751,57 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     const saved = JSON.parse(window.localStorage.getItem('roulette-board:table') ?? '');
     expect(saved.luckyNumbers).toBe(true);
   });
+
+  it('plays a challenge, continues it after a reload, and starts it again', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(() => {
+      useOpenTable();
+      document.querySelector<HTMLButtonElement>('#seat-count-control [data-count="1"]')!.click();
+      setField('cfg-match', 'double');
+    });
+    const playRound = (id: string) => {
+      clickSpot(id);
+      clickButton('btn-spin');
+      clickButton('btn-skip');
+      waitFor(mounted!.engine, 'BETTING_OPEN');
+    };
+    const dialog = getEl('match-dialog', HTMLDialogElement);
+    playRound('red');
+    expect(dialog.open).toBe(false);
+
+    mounted.destroy();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(JSON.parse(window.localStorage.getItem('roulette-board:match') ?? '')).toEqual({
+      id: 'double',
+      spinsPlayed: 1,
+    });
+    for (let i = 0; i < 6; i += 1) playRound('straight-32');
+    expect(dialog.open).toBe(true);
+    expect(getEl('match-title', HTMLElement).textContent).toBe('Goal Reached');
+    expect(getEl('match-text', HTMLElement).textContent).toBe('Player 1 has $2,055 after 7 spins.');
+
+    clickButton('btn-match-again');
+    expect(dialog.open).toBe(false);
+    expect(shownBalance()).toBe('$1,000');
+    playRound('red');
+    expect(shownBalance()).toBe('$1,005');
+  });
+
+  it('goes back to free play and keeps the balance after a challenge', () => {
+    window.localStorage.setItem(
+      'roulette-board:table',
+      JSON.stringify({ players: [{ name: 'A', isBot: false, balance: 1300 }] })
+    );
+    window.localStorage.setItem(
+      'roulette-board:match',
+      JSON.stringify({ id: 'double', spinsPlayed: 20 })
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(getEl('match-title', HTMLElement).textContent).toBe('Goal Not Reached');
+    clickButton('btn-close-match');
+    expect(shownBalance()).toBe('$1,300');
+    clickButton('btn-setup');
+    expect(getEl('cfg-match', HTMLSelectElement).value).toBe('');
+    expect(window.localStorage.getItem('roulette-board:match')).toBe('null');
+  });
 });
