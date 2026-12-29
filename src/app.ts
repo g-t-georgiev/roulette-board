@@ -18,6 +18,7 @@ import { getElement } from './ui/dom';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
 import { createRacetrack } from './ui/racetrack';
+import { createSavedBetsDialog } from './ui/savedBetsDialog';
 import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
 import { Wheel } from './wheel/wheel';
 
@@ -63,8 +64,6 @@ export function mountRouletteApp(options?: {
   const canvas = getElement('roulette-canvas', HTMLCanvasElement);
   const btnSound = getElement('btn-sound', HTMLButtonElement);
 
-  const canHumanBet = () => engine.roundState === 'BETTING_OPEN' && !engine.activePlayer.isBot;
-
   const racetrack = createRacetrack(engine, {
     neighboursPicked: (pocket, count) =>
       placeTogether(
@@ -75,10 +74,12 @@ export function mountRouletteApp(options?: {
       placeTogether(getSectionBets(section, selectedChipValue), WHEEL_SECTIONS[section].label),
   });
 
+  const savedBets = createSavedBetsDialog(engine, placeTogether);
+
   const hud = createHud(engine, selectedChipValue, {
     undo,
     clear: () => {
-      if (!canHumanBet()) return;
+      if (!engine.canHumanBet) return;
       const refunded = engine.clearPlayerBets();
       if (refunded === 0) return;
       soundEngine.playChipClear();
@@ -135,6 +136,7 @@ export function mountRouletteApp(options?: {
     changed: () => {
       hud.sync();
       racetrack.sync();
+      savedBets.sync();
     },
     botBetPlaced: () => soundEngine.playChipPlace(),
     spinStarted: () => wheel.launch(),
@@ -186,7 +188,7 @@ export function mountRouletteApp(options?: {
   const landscape = createLandscapeGuard(syncPause);
 
   function placeBet({ def }: CanvasHotspot): void {
-    if (!canHumanBet()) return;
+    if (!engine.canHumanBet) return;
     const res = engine.placeBet({
       type: def.type,
       coveredNumbers: def.coveredNumbers,
@@ -204,13 +206,13 @@ export function mountRouletteApp(options?: {
     hud.sync();
   }
 
-  function placeTogether(bets: BetInput[], label: string): void {
+  function placeTogether(bets: BetInput[], label: string): boolean {
     const total = bets.reduce((sum, bet) => sum + bet.stake, 0);
-    repeatBets(() => engine.placeAnnouncedBet(bets), `${formatMoney(total)} on ${label}`);
+    return repeatBets(() => engine.placeAnnouncedBet(bets), `${formatMoney(total)} on ${label}`);
   }
 
   function undo(): void {
-    if (!canHumanBet()) return;
+    if (!engine.canHumanBet) return;
     const removed = engine.undoLastBets();
     if (removed.length === 0) return;
     soundEngine.playChipClear();
@@ -223,17 +225,18 @@ export function mountRouletteApp(options?: {
     hud.sync();
   }
 
-  function repeatBets(action: () => { ok: boolean; error?: string }, message: string): void {
-    if (!canHumanBet()) return;
+  function repeatBets(action: () => { ok: boolean; error?: string }, message: string): boolean {
+    if (!engine.canHumanBet) return false;
     const res = action();
     if (!res.ok) {
       hud.setFeedback(res.error ?? 'Could not place bets', 'error');
-      return;
+      return false;
     }
     soundEngine.playChipPlace();
     hud.setFeedback(message);
     round.humanBetPlaced();
     hud.sync();
+    return true;
   }
 
   /** The game waits while the setup or the rotate prompt covers it. */
@@ -266,6 +269,7 @@ export function mountRouletteApp(options?: {
       landscape.destroy();
       hud.destroy();
       racetrack.destroy();
+      savedBets.destroy();
       btnSound.removeEventListener('click', onSoundClick);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       soundEngine.destroy();

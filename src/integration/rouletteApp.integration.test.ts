@@ -542,4 +542,70 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     expect(document.querySelectorAll('#racetrack .track-cell')).toHaveLength(38);
     expect(document.querySelectorAll('#racetrack .track-section')).toHaveLength(0);
   });
+
+  it('saves the bets on the table and places them again with one tap', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickButton('btn-saved-bets');
+    expect(getEl('btn-save-bets', HTMLButtonElement).disabled).toBe(true);
+    clickButton('btn-close-saved-bets');
+
+    clickSpot('red');
+    clickSpot('red');
+    clickSpot('straight-17');
+    clickButton('btn-saved-bets');
+    getEl('saved-bets-name', HTMLInputElement).value = 'Lucky';
+    getEl('saved-bets-form', HTMLFormElement).dispatchEvent(
+      new Event('submit', { cancelable: true })
+    );
+    clickButton('btn-close-saved-bets');
+    clickButton('btn-clear');
+
+    // The list survives a reload
+    mounted.destroy();
+    document.body.innerHTML = loadBodyFromIndexHtml();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    clickButton('btn-saved-bets');
+    expect(getEl('saved-bets-list', HTMLElement).textContent).toBe('Lucky$15Delete');
+    document.querySelector<HTMLButtonElement>('.saved-bets-place')!.click();
+    expect(engine.bets.map((bet) => [bet.hotspotId, bet.stake])).toEqual([
+      ['red', 10],
+      ['straight-17', 5],
+    ]);
+    expect(feedback()).toBe('$15 on Lucky');
+    expect(getEl('saved-bets-dialog', HTMLDialogElement).open).toBe(false);
+    clickButton('btn-undo');
+    expect(engine.bets).toEqual([]);
+
+    clickButton('btn-saved-bets');
+    document.querySelector<HTMLButtonElement>('[aria-label="Delete Lucky"]')!.click();
+    expect(document.querySelectorAll('.saved-bets-place')).toHaveLength(0);
+  });
+
+  it('ignores saved bets that cannot be read', () => {
+    window.localStorage.setItem(
+      'roulette-board:saved-bets',
+      JSON.stringify([
+        { name: 'Bad', variant: 'european', bets: [{ spot: 'red', stake: -5 }] },
+        { name: 'Good', variant: 'european', bets: [{ spot: 'red', stake: 5 }] },
+      ])
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickButton('btn-saved-bets');
+    expect(getEl('saved-bets-list', HTMLElement).textContent).toBe('Good$5Delete');
+  });
+
+  it('keeps every saved entry when the list is full', () => {
+    const entry = { variant: 'european', bets: [{ spot: 'red', stake: 5 }] };
+    const full = Array.from({ length: 12 }, (_, i) => ({ ...entry, name: `Bets ${i}` }));
+    window.localStorage.setItem('roulette-board:saved-bets', JSON.stringify(full));
+    mounted = mountRouletteApp({ rng: () => 1 });
+    clickSpot('red');
+    clickButton('btn-saved-bets');
+    expect(getEl('btn-save-bets', HTMLButtonElement).disabled).toBe(true);
+    getEl('saved-bets-form', HTMLFormElement).dispatchEvent(
+      new Event('submit', { cancelable: true })
+    );
+    expect(document.querySelectorAll('.saved-bets-place')).toHaveLength(12);
+  });
 });
