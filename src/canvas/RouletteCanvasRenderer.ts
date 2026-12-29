@@ -12,7 +12,7 @@ import {
 } from '../engine/rouletteEngine';
 import { type Wheel } from '../wheel/wheel';
 import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
-import { formatMoney } from '../format';
+import { formatProfit } from '../format';
 import { type Felt } from '../game/settings';
 import { buildStacks, type ChipStack } from './chipStacks';
 import {
@@ -1224,7 +1224,7 @@ export class RouletteCanvasRenderer {
     if (opacity <= 0) return;
     const height = Math.min(stack.chips.length, MAX_VISIBLE_CHIPS) * STACK_STEP;
     const y = stack.y - CHIP_RADIUS - height - 8;
-    const text = `+${formatMoney(stack.total)}`;
+    const text = formatProfit(stack.total);
     ctx.save();
     ctx.globalAlpha = opacity;
     ctx.font = '800 24px "Chronica Pro", ui-sans-serif, sans-serif';

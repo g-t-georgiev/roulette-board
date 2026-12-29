@@ -650,4 +650,27 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
       25, 25,
     ]);
   });
+
+  it('shows the played rounds in the statistics and clears them on the second click', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(useOpenTable);
+    const content = getEl('statistics-content', HTMLElement);
+    clickButton('btn-statistics');
+    expect(content.textContent).toBe('No rounds played yet.');
+    clickButton('btn-close-statistics');
+    clickSpot('red');
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    clickButton('btn-statistics');
+    expect(content.querySelector('.figures')?.textContent).toBe(
+      'Profit+$5Rounds1Total Bet$5Biggest Win$5'
+    );
+    expect(content.querySelector('tbody')?.textContent).toBe('32$5+$5');
+    clickButton('btn-clear-statistics');
+    expect(content.querySelectorAll('tbody tr')).toHaveLength(1);
+    clickButton('btn-clear-statistics');
+    expect(content.textContent).toBe('No rounds played yet.');
+  });
 });

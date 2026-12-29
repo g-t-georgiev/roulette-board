@@ -22,6 +22,7 @@
         <div id="table-rules-summary" class="rules-summary"></div>
 
         <div class="top-actions">
+          <button id="btn-statistics" type="button" class="btn-secondary">Statistics</button>
           <button id="btn-settings" type="button" class="btn-secondary">Settings</button>
           <button id="btn-setup" type="button" class="btn-primary">Table Setup</button>
         </div>
@@ -158,6 +159,18 @@
           <span>Keep the camera still</span>
         </label>
       </div>
+    </dialog>
+
+    <dialog id="statistics-dialog" class="setup-dialog" aria-labelledby="statistics-title">
+      <div class="setup-header">
+        <h2 id="statistics-title">Statistics</h2>
+        <select id="statistics-seat" class="field-input" aria-label="Player"></select>
+        <button id="btn-close-statistics" type="button" class="btn-secondary">Close</button>
+      </div>
+      <div id="statistics-content" class="statistics-content"></div>
+      <button id="btn-clear-statistics" type="button" class="btn-secondary">
+        Clear Statistics
+      </button>
     </dialog>
 
     <dialog id="setup-dialog" class="setup-dialog" aria-labelledby="setup-dialog-title">

@@ -5,7 +5,7 @@ import {
   type PocketValue,
   type RouletteGameEngine,
 } from '../engine/rouletteEngine';
-import { getElement } from './dom';
+import { createSvg, getElement } from './dom';
 
 export interface RacetrackEvents {
   /** Bets on a number and its neighbours on both sides. */
@@ -24,7 +24,6 @@ interface Point {
   y: number;
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 /** The track is a rectangle with round ends. All sizes in units of the drawing. */
 const HALF_STRAIGHT = 250;
 const OUTER_R = 128;
@@ -63,17 +62,6 @@ function getEdge(from: number, to: number, radius: number): Point[] {
 
 function toPath(points: readonly Point[]): string {
   return `M${points.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}Z`;
-}
-
-function createSvg<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attributes: Record<string, string | number>,
-  ...children: (Node | string)[]
-): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, String(value));
-  el.append(...children);
-  return el;
 }
 
 /** The balance point of an area, a good place for its label. */
