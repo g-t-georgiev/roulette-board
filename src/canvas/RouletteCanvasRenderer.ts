@@ -44,6 +44,8 @@ export interface CanvasCallbacks {
   onHotspotFocus: (hotspot: CanvasHotspot) => void;
   /** The ball hit a deflector or a wall between two pockets. */
   onBallHit?: (hit: BallHit) => void;
+  /** Called on every frame with the turns per second of the rolling ball, or 0. */
+  onBallRoll?: (speed: number) => void;
 }
 
 const ARROW_KEYS: Readonly<Record<string, Direction>> = {
@@ -319,6 +321,7 @@ export class RouletteCanvasRenderer {
     this.pulseClock += dt;
 
     for (const hit of this.wheel.advance()) this.callbacks.onBallHit?.(hit);
+    this.callbacks.onBallRoll?.(this.wheel.rollingSpeed);
     if (this.wheel.ballState === 'flying') {
       this.recordTrailPoint();
     } else {

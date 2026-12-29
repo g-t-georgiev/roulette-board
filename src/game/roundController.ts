@@ -15,6 +15,8 @@ export interface RoundEvents {
   spinStarted: () => void;
   /** The result is drawn. Returns how long the ball takes to get there. */
   ballPlanned: (winningPocket: PocketValue) => FlightTimes;
+  /** The ball rests in the pocket. Not called when the spin is skipped. */
+  ballSettled: (winningPocket: PocketValue) => void;
   /** The player does not want to wait for the ball. */
   spinSkipped: () => void;
   settled: (anyWinners: boolean) => void;
@@ -136,6 +138,7 @@ export class RoundController {
     }, flight.drop * 1000);
     this.schedule(() => {
       this.events.announce(describePocket(winningPocket));
+      this.events.ballSettled(winningPocket);
       this.schedule(() => this.placeDolly(), DELAY.dolly);
     }, flight.settle * 1000);
   }
