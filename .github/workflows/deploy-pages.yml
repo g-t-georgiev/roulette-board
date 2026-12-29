@@ -1,7 +1,8 @@
 name: Deploy Pages
 
 # Runs from the default branch after CI, so the checks are not repeated and the
-# github-pages environment only has to allow dev and main.
+# github-pages environment only has to allow dev and main. The dev to main pull request is
+# left out, because the push to dev has already deployed the same commit.
 on:
   workflow_run:
     workflows: [CI]
@@ -26,6 +27,7 @@ jobs:
       (github.event_name == 'delete' && github.event.ref_type == 'branch') ||
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.head_branch != 'dev') &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     environment:
