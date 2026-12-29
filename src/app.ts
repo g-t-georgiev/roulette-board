@@ -1,6 +1,6 @@
 import { soundEngine } from './audio/soundEngine';
 import { RouletteCanvasRenderer } from './canvas/RouletteCanvasRenderer';
-import { type CanvasHotspot } from './canvas/tableGeometry';
+import { TABLE_METRICS, type CanvasHotspot } from './canvas/tableGeometry';
 import { CHIP_DENOMINATIONS, RouletteGameEngine, STARTING_BALANCE } from './engine/rouletteEngine';
 import { formatMoney } from './format';
 import { RoundController } from './game/roundController';
@@ -172,8 +172,9 @@ export function mountRouletteApp(options?: {
 
   /** On narrow screens the table is wider than the page, so show the part that matters. */
   function scrollTable(target: 'wheel' | 'felt'): void {
+    const feltStart = (TABLE_METRICS.feltOrigin.x - 12) / TABLE_METRICS.canvasW;
     stage.scrollTo?.({
-      left: target === 'wheel' ? 0 : stage.scrollWidth,
+      left: target === 'wheel' ? 0 : stage.scrollWidth * feltStart,
       behavior: 'smooth',
     });
   }
