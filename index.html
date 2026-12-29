@@ -19,9 +19,7 @@
       <header class="top-bar">
         <div class="brand-title">Grand Felt Roulette</div>
 
-        <div id="table-rules-summary" class="rules-summary">
-          European Single-Zero · Min $1 · Max $1,000 · Sequential Turns
-        </div>
+        <div id="table-rules-summary" class="rules-summary"></div>
 
         <div class="top-actions">
           <button id="btn-sound" type="button" class="btn-secondary">Sound On</button>
@@ -29,9 +27,14 @@
         </div>
       </header>
 
-      <main class="table-stage">
+      <main id="table-stage" class="table-stage">
         <div class="canvas-frame">
-          <canvas id="roulette-canvas" aria-label="Interactive Roulette Table"></canvas>
+          <canvas
+            id="roulette-canvas"
+            tabindex="0"
+            role="application"
+            aria-label="Roulette table. Use the arrow keys to choose a bet, Enter to place a chip, and Backspace to undo."
+          ></canvas>
         </div>
       </main>
 
@@ -39,12 +42,7 @@
         <section id="seats-strip" class="seats-strip" aria-label="Player Seats"></section>
 
         <section class="controls-bar" aria-label="Betting Controls">
-          <div
-            id="chip-rack"
-            class="chip-rack"
-            role="radiogroup"
-            aria-label="Chip Denominations"
-          ></div>
+          <div id="chip-rack" class="chip-rack" role="group" aria-label="Chip Denominations"></div>
 
           <div class="feedback-line" id="feedback-line" aria-live="polite">
             Select a chip and click any cell, line, or intersection on the felt.
@@ -73,8 +71,8 @@
           <label class="field-group">
             <span class="field-label">Wheel Variant</span>
             <select id="cfg-variant" class="field-input">
-              <option value="european">European (Single-Zero · 2.70% Edge)</option>
-              <option value="american">American (Double-Zero · 5.26% Edge)</option>
+              <option value="european">European (Single-Zero, 2.70% Edge)</option>
+              <option value="american">American (Double-Zero, 5.26% Edge)</option>
             </select>
           </label>
 

@@ -91,10 +91,10 @@ input {
 }
 
 .canvas-frame {
-  width: 100%;
-  max-width: 1380px;
+  /* As wide as the page allows while the full height still fits */
+  width: min(100%, 1380px, (100vh - 210px) * 1400 / 600);
+  min-width: 640px;
   aspect-ratio: 1400 / 600;
-  max-height: calc(100vh - 210px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -339,7 +339,9 @@ button {
 
 button:focus-visible,
 select:focus-visible,
-input:focus-visible {
+input:focus-visible,
+.seat-card:focus-visible,
+#roulette-canvas:focus-visible {
   outline: 2px solid #fde047;
   outline-offset: 2px;
 }
@@ -499,7 +501,25 @@ button:disabled {
   .rules-summary {
     display: none;
   }
+  .top-bar {
+    gap: 12px;
+  }
+  /* The table scrolls sideways so that its cells stay big enough to tap */
+  .table-stage {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
   .canvas-frame {
-    max-height: none;
+    width: 900px;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-shell {
+    padding-inline: 12px;
+  }
+  .top-bar {
+    flex-wrap: wrap;
   }
 }

@@ -6,12 +6,26 @@ import {
   RED_NUMBERS,
   RouletteGameEngine,
   generateAllBetHotspots,
+  getHotAndColdPockets,
   settleBet,
   validateBetDefinition,
   type Bet,
   type TableConfig,
 } from './rouletteEngine';
 import { buildCanvasHotspots, hitTestHotspots } from '../canvas/tableGeometry';
+
+function createTable(turnMode: 'sequential' | 'simultaneous' = 'sequential') {
+  return new RouletteGameEngine({ config: { tableMax: 100, turnMode }, rng: () => 0 });
+}
+
+function playRound(engine: RouletteGameEngine) {
+  engine.initiateSpin();
+  engine.lockBetsAndDrawPocket();
+  engine.beginBallDrop();
+  engine.placeDolly();
+  engine.sweepAndPayout();
+  engine.cleanupRound();
+}
 
 describe('Roulette Rules & State Machine Regression Tests', () => {
   const euConfig: TableConfig = {
@@ -90,18 +104,18 @@ describe('Roulette Rules & State Machine Regression Tests', () => {
     expect(validateBetDefinition('corner', [3, 4, 6, 7], 'european').valid).toBe(false);
     expect(validateBetDefinition('six_line', [2, 3, 4, 5, 6, 7], 'european').valid).toBe(false);
 
-    // American specific zero/00 split boundaries: 0 sits above (2, 3), 00 sits below (1, 2)
-    expect(validateBetDefinition('split', [0, 1], 'american').valid).toBe(false);
-    expect(validateBetDefinition('split', ['00', 3], 'american').valid).toBe(false);
+    // American specific zero/00 split boundaries: 00 is on top next to (2, 3), 0 is below next to (1, 2)
+    expect(validateBetDefinition('split', [0, 3], 'american').valid).toBe(false);
+    expect(validateBetDefinition('split', ['00', 1], 'american').valid).toBe(false);
     expect(validateBetDefinition('split', [0, 2], 'american').valid).toBe(true);
-    expect(validateBetDefinition('split', [0, 3], 'american').valid).toBe(true);
-    expect(validateBetDefinition('split', ['00', 1], 'american').valid).toBe(true);
+    expect(validateBetDefinition('split', [0, 1], 'american').valid).toBe(true);
+    expect(validateBetDefinition('split', ['00', 3], 'american').valid).toBe(true);
     expect(validateBetDefinition('split', ['00', 2], 'american').valid).toBe(true);
     expect(validateBetDefinition('split', [0, '00'], 'american').valid).toBe(true);
 
     // Variant exclusivity
     expect(validateBetDefinition('straight', ['00'], 'european').valid).toBe(false);
-    expect(validateBetDefinition('trio', [0, 1, 2], 'american').valid).toBe(false);
+    expect(validateBetDefinition('trio', ['00', 2, 3], 'european').valid).toBe(false);
     expect(validateBetDefinition('basket', [0, '00', 1, 2, 3], 'european').valid).toBe(false);
   });
 
@@ -198,5 +212,74 @@ describe('Roulette Rules & State Machine Regression Tests', () => {
     const usHotspots = buildCanvasHotspots('american');
     const basket = usHotspots.find((h) => h.def.id === 'basket-0-00-1-2-3')!;
     expect(hitTestHotspots(basket.x, basket.y, usHotspots)?.def.id).toBe('basket-0-00-1-2-3');
+  });
+
+  it('refuses a rebet that goes over the table maximum instead of placing part of it', () => {
+    const engine = createTable('simultaneous');
+    engine.placeBet({ type: 'straight', coveredNumbers: [8], stake: 10 });
+    engine.placeBet({ type: 'straight', coveredNumbers: [5], stake: 100 });
+    playRound(engine);
+
+    engine.placeBet({ type: 'straight', coveredNumbers: [5], stake: 50 });
+    const balance = engine.activePlayer.balance;
+    expect(engine.rebetPlayer().ok).toBe(false);
+    expect(engine.getPlayerActiveStake('p1')).toBe(50);
+    expect(engine.activePlayer.balance).toBe(balance);
+  });
+
+  it('counts bets on the same numbers together even without a hotspot id', () => {
+    const engine = createTable();
+    const bet = { type: 'split', stake: 60 } as const;
+    expect(engine.placeBet({ ...bet, coveredNumbers: [14, 17] }).ok).toBe(true);
+    expect(engine.placeBet({ ...bet, coveredNumbers: [17, 14], hotspotId: 'x' }).ok).toBe(false);
+  });
+
+  it('spins only after every player confirmed, in turn order', () => {
+    const engine = createTable();
+    engine.placeBet({ type: 'straight', coveredNumbers: [5], stake: 10 });
+    expect(engine.initiateSpin().ok).toBe(false);
+    expect(engine.confirmPlayerTurn('p2').ok).toBe(false);
+    engine.confirmPlayerTurn('p1');
+    expect(engine.initiateSpin().ok).toBe(false);
+    engine.confirmPlayerTurn('p2');
+    expect(engine.initiateSpin().ok).toBe(true);
+  });
+
+  it('locks the bets of a confirmed player', () => {
+    const engine = new RouletteGameEngine({
+      players: [{ id: 'p1', name: 'Alice', color: '#EAB308', isBot: false, balance: 100 }],
+    });
+    engine.placeBet({ type: 'straight', coveredNumbers: [5], stake: 10 });
+    engine.confirmPlayerTurn('p1');
+    expect(engine.doublePlayerBets('p1').ok).toBe(false);
+    expect(engine.undoLastBet('p1')).toBeNull();
+    expect(engine.clearPlayerBets('p1')).toBe(0);
+    expect(engine.getPlayerActiveStake('p1')).toBe(10);
+  });
+
+  it('refunds chips on the table when the seats change', () => {
+    const engine = createTable();
+    engine.placeBet({ type: 'straight', coveredNumbers: [5], stake: 40 });
+    const seat = { color: '#EAB308', isBot: false };
+    engine.setPlayers([
+      { id: 'p1', name: 'Alice', ...seat },
+      { id: 'p3', name: 'New', ...seat },
+      { id: 'p2', name: 'Reset', ...seat, balance: 500 },
+    ]);
+    expect(engine.players.map((p) => p.balance)).toEqual([1000, 1000, 500]);
+  });
+
+  it('picks hot and cold numbers from the pockets of the current wheel', () => {
+    const history = ([5, 5, 8, '00', '00', '00', 8, 5] as const).map((pocket, i) => ({
+      roundNumber: i,
+      pocket,
+      color: 'red' as const,
+      totalWagered: 0,
+      totalReturned: 0,
+    }));
+    expect(getHotAndColdPockets(history, 'american', 2).hot).toEqual([5, '00']);
+    const european = getHotAndColdPockets(history, 'european', 2);
+    expect(european.hot).toEqual([5, 8]);
+    expect(european.cold).toEqual([0, 32]);
   });
 });

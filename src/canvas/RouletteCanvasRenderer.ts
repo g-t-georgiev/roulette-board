@@ -1,4 +1,5 @@
 import {
+  getHotAndColdPockets,
   getPocketColor,
   getWheelSequence,
   type Bet,
@@ -11,10 +12,13 @@ import {
 } from '../engine/rouletteEngine';
 import {
   buildCanvasHotspots,
+  clientToTablePoint,
+  findNextHotspot,
   getPocketCellRect,
   hitTestHotspots,
   TABLE_METRICS,
   type CanvasHotspot,
+  type Direction,
 } from './tableGeometry';
 
 export interface RendererSnapshot {
@@ -34,8 +38,20 @@ export interface RendererSnapshot {
 export interface CanvasCallbacks {
   onHotspotClick: (hotspot: CanvasHotspot) => void;
   onHotspotRightClick: (hotspot: CanvasHotspot) => void;
+  /** The keyboard moved to another bet spot. */
+  onHotspotFocus: (hotspot: CanvasHotspot) => void;
   onFretTick?: () => void;
 }
+
+const ARROW_KEYS: Readonly<Record<string, Direction>> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+};
+
+/** Spins needed before the hot and cold numbers mean anything. */
+const MIN_SPINS_FOR_STATS = 10;
 
 interface BallTrailPoint {
   x: number;
@@ -157,13 +173,7 @@ export class RouletteCanvasRenderer {
   }
 
   private toLogicalCoords(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.canvas.getBoundingClientRect();
-    const scaleX = TABLE_METRICS.canvasW / rect.width;
-    const scaleY = TABLE_METRICS.canvasH / rect.height;
-    return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY,
-    };
+    return clientToTablePoint(clientX, clientY, this.canvas.getBoundingClientRect());
   }
 
   private handlePointerMove = (e: PointerEvent): void => {
@@ -210,7 +220,34 @@ export class RouletteCanvasRenderer {
     }
   };
 
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    const snap = this.getSnapshot();
+    if (snap.roundState !== 'BETTING_OPEN' || e.ctrlKey || e.metaKey || e.altKey) return;
+    this.ensureHotspots(snap.variant);
+
+    const direction = ARROW_KEYS[e.key];
+    if (direction) {
+      const next = this.hoveredHotspot
+        ? findNextHotspot(this.hoveredHotspot, direction, this.hotspots)
+        : this.hotspots.find((h) => h.def.id === 'straight-1');
+      if (next) {
+        this.hoveredHotspot = next;
+        this.pointerPos = null;
+        this.callbacks.onHotspotFocus(next);
+      }
+    } else if (this.hoveredHotspot && (e.key === 'Enter' || e.key === ' ')) {
+      this.callbacks.onHotspotClick(this.hoveredHotspot);
+    } else if (this.hoveredHotspot && (e.key === 'Backspace' || e.key === 'Delete')) {
+      this.callbacks.onHotspotRightClick(this.hoveredHotspot);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  };
+
   private bindEvents(): void {
+    this.canvas.addEventListener('keydown', this.handleKeyDown);
+    this.canvas.addEventListener('blur', this.handlePointerLeave);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.addEventListener('click', this.handleClick);
@@ -218,6 +255,8 @@ export class RouletteCanvasRenderer {
   }
 
   private unbindEvents(): void {
+    this.canvas.removeEventListener('keydown', this.handleKeyDown);
+    this.canvas.removeEventListener('blur', this.handlePointerLeave);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.removeEventListener('click', this.handleClick);
@@ -227,6 +266,7 @@ export class RouletteCanvasRenderer {
   private ensureHotspots(variant: WheelVariant): void {
     if (this.cachedVariant !== variant) {
       this.cachedVariant = variant;
+      this.hoveredHotspot = null;
       this.hotspots = buildCanvasHotspots(variant);
     }
   }
@@ -355,7 +395,7 @@ export class RouletteCanvasRenderer {
     const snap = this.getSnapshot();
 
     this.drawTableSurface(ctx);
-    this.drawHistoryMarquee(ctx, snap.history);
+    this.drawHistoryMarquee(ctx, snap.history, snap.variant);
     this.drawCroupierStation(ctx, snap);
     this.drawWheel(ctx, snap.variant);
     this.drawBettingFelt(ctx, snap);
@@ -418,7 +458,8 @@ export class RouletteCanvasRenderer {
 
   private drawHistoryMarquee(
     ctx: CanvasRenderingContext2D,
-    history: readonly RoundHistoryEntry[]
+    history: readonly RoundHistoryEntry[],
+    variant: WheelVariant
   ): void {
     const r = TABLE_METRICS.marqueeRect;
 
@@ -439,7 +480,7 @@ export class RouletteCanvasRenderer {
 
     const maxEntries = 10;
     const startY = r.y + 44;
-    const stepY = 36;
+    const stepY = 28;
 
     if (history.length === 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.3)';
@@ -451,22 +492,45 @@ export class RouletteCanvasRenderer {
     history.slice(0, maxEntries).forEach((entry, idx) => {
       const cy = startY + idx * stepY;
       const cx = r.x + r.w / 2;
-      const radius = idx === 0 ? 15 : 13;
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fillStyle =
-        entry.color === 'red' ? '#c81e1e' : entry.color === 'black' ? '#1a1a1a' : '#059669';
-      ctx.fill();
-
-      ctx.strokeStyle = idx === 0 ? '#facc15' : 'rgba(255,255,255,0.28)';
-      ctx.lineWidth = idx === 0 ? 2 : 1;
-      ctx.stroke();
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = `700 ${idx === 0 ? 13 : 11}px ui-monospace, monospace`;
-      ctx.fillText(String(entry.pocket), cx, cy + 0.5);
+      this.drawPocketBadge(ctx, cx, cy, entry.pocket, idx === 0);
     });
+
+    if (history.length < MIN_SPINS_FOR_STATS) return;
+    const { hot, cold } = getHotAndColdPockets(history, variant, 2);
+    for (const [label, pockets, labelY] of [
+      ['HOT', hot, r.y + 330],
+      ['COLD', cold, r.y + 378],
+    ] as const) {
+      if (pockets.length === 0) continue;
+      ctx.fillStyle = '#d4af37';
+      ctx.font = '700 10px "Chronica Pro", sans-serif';
+      ctx.fillText(label, r.x + r.w / 2, labelY);
+      const firstX = r.x + r.w / 2 - (pockets.length - 1) * 13;
+      pockets.forEach((pocket, idx) => {
+        this.drawPocketBadge(ctx, firstX + idx * 26, labelY + 21, pocket, false);
+      });
+    }
+  }
+
+  private drawPocketBadge(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    pocket: PocketValue,
+    isLatest: boolean
+  ): void {
+    const color = getPocketColor(pocket);
+    ctx.beginPath();
+    ctx.arc(cx, cy, isLatest ? 14 : 12, 0, Math.PI * 2);
+    ctx.fillStyle = color === 'red' ? '#c81e1e' : color === 'black' ? '#1a1a1a' : '#059669';
+    ctx.fill();
+    ctx.strokeStyle = isLatest ? '#facc15' : 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = isLatest ? 2 : 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `700 ${isLatest ? 13 : 11}px ui-monospace, monospace`;
+    ctx.fillText(String(pocket), cx, cy + 0.5);
   }
 
   private drawCroupierStation(ctx: CanvasRenderingContext2D, snap: RendererSnapshot): void {

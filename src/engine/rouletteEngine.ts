@@ -13,6 +13,7 @@ export type BetType =
   | 'street'
   | 'corner'
   | 'trio'
+  | 'first_four'
   | 'basket'
   | 'six_line'
   | 'column'
@@ -70,6 +71,23 @@ export interface Player {
   balance: number;
   confirmed: boolean;
   lastRoundBets: Bet[];
+}
+
+/** A seat in the table setup. Without a balance, the player keeps the current one. */
+export interface PlayerSetup {
+  id: string;
+  name: string;
+  color: string;
+  isBot: boolean;
+  balance?: number;
+}
+
+export interface BetInput {
+  type: BetType;
+  coveredNumbers: readonly PocketValue[];
+  stake: number;
+  label?: string;
+  hotspotId?: string;
 }
 
 export interface TableConfig {
@@ -155,6 +173,7 @@ export const PAYOUT_RATIOS: Readonly<Record<BetType, number>> = {
   street: 11,
   corner: 8,
   trio: 11,
+  first_four: 8,
   basket: 6,
   six_line: 5,
   column: 2,
@@ -189,6 +208,23 @@ export const DOZEN_NUMBERS: readonly (readonly number[])[] = [
 ] as const;
 
 export const CHIP_DENOMINATIONS = [1, 5, 25, 100, 500] as const;
+
+export const STARTING_BALANCE = 1000;
+
+const HISTORY_LIMIT = 200;
+
+/** Trio bets per wheel. Each covers cells that meet at one point of the zero column. */
+const TRIOS: Readonly<Record<WheelVariant, readonly (readonly PocketValue[])[]>> = {
+  european: [
+    [0, 1, 2],
+    [0, 2, 3],
+  ],
+  american: [
+    [0, 1, 2],
+    [0, '00', 2],
+    ['00', 2, 3],
+  ],
+};
 
 export function getWheelSequence(variant: WheelVariant): readonly PocketValue[] {
   return variant === 'american' ? AMERICAN_WHEEL_SEQUENCE : EUROPEAN_WHEEL_SEQUENCE;
@@ -272,14 +308,14 @@ export function areGridNumbersAdjacent(
       return other === 1 || other === 2 || other === 3;
     }
 
-    // American: 0 sits adjacent to 00, 2, 3; 00 sits adjacent to 0, 1, 2
+    // American: 0 is at the bottom next to 1 and 2, 00 is on top next to 2 and 3
     if (has0 && has00) return true;
     if (has0) {
       const other = a === 0 ? b : a;
-      return other === 2 || other === 3;
+      return other === 1 || other === 2;
     }
     const other = a === '00' ? b : a;
-    return other === 1 || other === 2;
+    return other === 2 || other === 3;
   }
 
   // Both are 1..36
@@ -360,15 +396,18 @@ export function validateBetDefinition(
         : { valid: false, reason: 'Corner numbers must form a 2x2 intersection', payoutRatio };
     }
 
-    case 'trio': {
-      if (variant !== 'european') {
-        return { valid: false, reason: 'Trio is European only', payoutRatio };
-      }
-      const isTrio1 = samePocketSet(coveredNumbers, [0, 1, 2]);
-      const isTrio2 = samePocketSet(coveredNumbers, [0, 2, 3]);
-      return isTrio1 || isTrio2
+    case 'trio':
+      return TRIOS[variant].some((trio) => samePocketSet(coveredNumbers, trio))
         ? { valid: true, payoutRatio }
-        : { valid: false, reason: 'Trio must be [0,1,2] or [0,2,3]', payoutRatio };
+        : { valid: false, reason: 'Trio must cover 3 cells that meet at a zero', payoutRatio };
+
+    case 'first_four': {
+      if (variant !== 'european') {
+        return { valid: false, reason: 'First Four is European only', payoutRatio };
+      }
+      return samePocketSet(coveredNumbers, [0, 1, 2, 3])
+        ? { valid: true, payoutRatio }
+        : { valid: false, reason: 'First Four must cover [0, 1, 2, 3]', payoutRatio };
     }
 
     case 'basket': {
@@ -488,67 +527,48 @@ export function generateAllBetHotspots(variant: WheelVariant): BetHotspotDefinit
     });
   }
 
-  // 2. Zero / Double-Zero Splits, Trio, and Basket
-  if (variant === 'european') {
-    for (const n of [1, 2, 3]) {
-      hotspots.push({
-        id: `split-0-${n}`,
-        type: 'split',
-        coveredNumbers: [0, n],
-        payoutRatio: PAYOUT_RATIOS.split,
-        label: `Split 0 / ${n}`,
-      });
-    }
+  // 2. Zero / Double-Zero Splits, Trios, First Four, and Basket
+  const zeroSplits: readonly (readonly [PocketValue, PocketValue])[] =
+    variant === 'european'
+      ? [
+          [0, 1],
+          [0, 2],
+          [0, 3],
+        ]
+      : [
+          [0, '00'],
+          [0, 1],
+          [0, 2],
+          ['00', 2],
+          ['00', 3],
+        ];
+  for (const [a, b] of zeroSplits) {
     hotspots.push({
-      id: 'trio-0-1-2',
-      type: 'trio',
-      coveredNumbers: [0, 1, 2],
-      payoutRatio: PAYOUT_RATIOS.trio,
-      label: 'Trio 0 / 1 / 2',
+      id: `split-${a}-${b}`,
+      type: 'split',
+      coveredNumbers: [a, b],
+      payoutRatio: PAYOUT_RATIOS.split,
+      label: `Split ${a} / ${b}`,
     });
+  }
+  for (const trio of TRIOS[variant]) {
     hotspots.push({
-      id: 'trio-0-2-3',
+      id: `trio-${trio.join('-')}`,
       type: 'trio',
-      coveredNumbers: [0, 2, 3],
+      coveredNumbers: [...trio],
       payoutRatio: PAYOUT_RATIOS.trio,
-      label: 'Trio 0 / 2 / 3',
+      label: `Trio ${trio.join(' / ')}`,
+    });
+  }
+  if (variant === 'european') {
+    hotspots.push({
+      id: 'first-four-0-1-2-3',
+      type: 'first_four',
+      coveredNumbers: [0, 1, 2, 3],
+      payoutRatio: PAYOUT_RATIOS.first_four,
+      label: 'First Four (0, 1, 2, 3)',
     });
   } else {
-    hotspots.push({
-      id: 'split-0-00',
-      type: 'split',
-      coveredNumbers: [0, '00'],
-      payoutRatio: PAYOUT_RATIOS.split,
-      label: 'Split 0 / 00',
-    });
-    hotspots.push({
-      id: 'split-0-2',
-      type: 'split',
-      coveredNumbers: [0, 2],
-      payoutRatio: PAYOUT_RATIOS.split,
-      label: 'Split 0 / 2',
-    });
-    hotspots.push({
-      id: 'split-0-3',
-      type: 'split',
-      coveredNumbers: [0, 3],
-      payoutRatio: PAYOUT_RATIOS.split,
-      label: 'Split 0 / 3',
-    });
-    hotspots.push({
-      id: 'split-00-1',
-      type: 'split',
-      coveredNumbers: ['00', 1],
-      payoutRatio: PAYOUT_RATIOS.split,
-      label: 'Split 00 / 1',
-    });
-    hotspots.push({
-      id: 'split-00-2',
-      type: 'split',
-      coveredNumbers: ['00', 2],
-      payoutRatio: PAYOUT_RATIOS.split,
-      label: 'Split 00 / 2',
-    });
     hotspots.push({
       id: 'basket-0-00-1-2-3',
       type: 'basket',
@@ -772,6 +792,42 @@ export function cryptoRandomInt(maxExclusive: number): number {
   return val % maxExclusive;
 }
 
+/** Bets on the same numbers share one table maximum, with or without a hotspot id. */
+function getSpotKey(bet: Pick<BetInput, 'type' | 'coveredNumbers'>): string {
+  return `${bet.type}:${bet.coveredNumbers.map(normalizePocketKey).toSorted().join(',')}`;
+}
+
+/**
+ * Picks the numbers that came up most often and those that have been missing the longest.
+ * History is newest first.
+ */
+export function getHotAndColdPockets(
+  history: readonly RoundHistoryEntry[],
+  variant: WheelVariant,
+  count: number
+): { hot: PocketValue[]; cold: PocketValue[] } {
+  const spins = history.map((h) => h.pocket).filter((p) => isValidPocket(p, variant));
+  const stats = getWheelSequence(variant).map((pocket) => {
+    const lastSeen = spins.indexOf(pocket);
+    return {
+      pocket,
+      hits: spins.filter((p) => p === pocket).length,
+      gap: lastSeen === -1 ? spins.length : lastSeen,
+    };
+  });
+  return {
+    hot: stats
+      .filter((s) => s.hits > 1)
+      .toSorted((a, b) => b.hits - a.hits || a.gap - b.gap)
+      .slice(0, count)
+      .map((s) => s.pocket),
+    cold: stats
+      .toSorted((a, b) => b.gap - a.gap)
+      .slice(0, count)
+      .map((s) => s.pocket),
+  };
+}
+
 export class RouletteGameEngine {
   public config: TableConfig;
   public roundState: RoundState = 'BETTING_OPEN';
@@ -820,24 +876,42 @@ export class RouletteGameEngine {
     return this.players[this.activePlayerIndex];
   }
 
-  public setPlayers(players: Array<Omit<Player, 'confirmed' | 'lastRoundBets'>>): void {
+  public setPlayers(players: readonly PlayerSetup[]): void {
     if (this.roundState !== 'BETTING_OPEN') {
       throw new Error('Cannot change players while a spin is in progress');
     }
     if (players.length < 1 || players.length > 4) {
       throw new Error('Table supports 1 to 4 players');
     }
+    // Refund first, so that kept balances include the chips on the table
     this.clearAllBets();
+    const balances = new Map(this.players.map((p) => [p.id, p.balance]));
     this.players = players.map((p) => ({
       id: p.id,
       name: p.name,
       color: p.color,
       isBot: p.isBot,
-      balance: p.balance,
+      balance: p.balance ?? balances.get(p.id) ?? STARTING_BALANCE,
       confirmed: false,
       lastRoundBets: [],
     }));
     this.activePlayerIndex = 0;
+    this.resetTurns();
+  }
+
+  /** Reopens every turn. Sequential play starts at seat 1, open play with a human seat. */
+  public resetTurns(): void {
+    this.players.forEach((p) => {
+      p.confirmed = false;
+    });
+    if (this.config.turnMode === 'sequential') {
+      this.activePlayerIndex = 0;
+    } else if (this.activePlayer.isBot) {
+      this.activePlayerIndex = Math.max(
+        0,
+        this.players.findIndex((p) => !p.isBot)
+      );
+    }
   }
 
   public updateConfig(partial: Partial<TableConfig>): void {
@@ -848,11 +922,15 @@ export class RouletteGameEngine {
       this.clearAllBets();
       this.players.forEach((p) => {
         p.lastRoundBets = [];
-        p.confirmed = false;
       });
-      this.activePlayerIndex = 0;
     }
+    const turnsChanged =
+      (partial.variant ?? this.config.variant) !== this.config.variant ||
+      (partial.turnMode ?? this.config.turnMode) !== this.config.turnMode;
     this.config = { ...this.config, ...partial };
+    if (turnsChanged) {
+      this.resetTurns();
+    }
     if (this.config.variant === 'american') {
       this.config.laPartage = false;
     }
@@ -871,107 +949,109 @@ export class RouletteGameEngine {
     return true;
   }
 
-  public placeBet(input: {
-    playerId?: string;
-    type: BetType;
-    coveredNumbers: PocketValue[];
-    stake: number;
-    label?: string;
-    hotspotId?: string;
-  }): { ok: boolean; error?: string; bet?: Bet } {
+  /** Finds a player who may change bets right now, or says why they may not. */
+  private findBettor(
+    playerId: string
+  ): { player: Player; error?: undefined } | { player?: undefined; error: string } {
     if (this.roundState !== 'BETTING_OPEN') {
-      return { ok: false, error: 'Betting is currently locked' };
+      return { error: 'Betting is currently locked' };
     }
-
-    const playerId = input.playerId ?? this.activePlayer.id;
     const player = this.players.find((p) => p.id === playerId);
     if (!player) {
-      return { ok: false, error: 'Player not found' };
+      return { error: 'Player not found' };
+    }
+    if (this.config.turnMode === 'sequential') {
+      if (player.id !== this.activePlayer.id) {
+        return { error: `It is ${this.activePlayer.name}'s turn` };
+      }
+      if (player.confirmed) {
+        return { error: 'Player has already confirmed turn' };
+      }
+    }
+    return { player };
+  }
+
+  public placeBet(input: BetInput & { playerId?: string }): {
+    ok: boolean;
+    error?: string;
+    bet?: Bet;
+  } {
+    const res = this.placeBets([input], input.playerId);
+    return res.ok ? { ok: true, bet: res.bets[0] } : { ok: false, error: res.error };
+  }
+
+  /** Places every bet, or none of them when one breaks a rule. */
+  public placeBets(
+    inputs: readonly BetInput[],
+    playerId = this.activePlayer.id
+  ): { ok: true; bets: Bet[] } | { ok: false; error: string } {
+    const { player, error } = this.findBettor(playerId);
+    if (!player) return { ok: false, error };
+
+    const { tableMin, tableMax, variant } = this.config;
+    const spotTotals = new Map<string, number>();
+    for (const bet of this.bets) {
+      if (bet.playerId !== player.id) continue;
+      const key = getSpotKey(bet);
+      spotTotals.set(key, (spotTotals.get(key) ?? 0) + bet.stake);
     }
 
-    if (this.config.turnMode === 'sequential' && player.id !== this.activePlayer.id) {
-      return { ok: false, error: `It is ${this.activePlayer.name}'s turn` };
+    let totalStake = 0;
+    const newBets: Bet[] = [];
+    for (const input of inputs) {
+      if (!Number.isFinite(input.stake) || input.stake <= 0) {
+        return { ok: false, error: 'Stake must be positive' };
+      }
+      if (input.stake < tableMin) {
+        return { ok: false, error: `Minimum bet is $${tableMin}` };
+      }
+      const key = getSpotKey(input);
+      const spotTotal = (spotTotals.get(key) ?? 0) + input.stake;
+      if (spotTotal > tableMax) {
+        return { ok: false, error: `Maximum bet is $${tableMax}` };
+      }
+      spotTotals.set(key, spotTotal);
+      totalStake += input.stake;
+      if (player.balance < totalStake) {
+        return { ok: false, error: 'Insufficient balance' };
+      }
+      const validation = validateBetDefinition(input.type, input.coveredNumbers, variant);
+      if (!validation.valid) {
+        return { ok: false, error: validation.reason ?? 'Invalid bet' };
+      }
+      newBets.push({
+        id: `bet-${this.betCounter + newBets.length + 1}`,
+        playerId: player.id,
+        type: input.type,
+        coveredNumbers: [...input.coveredNumbers],
+        payoutRatio: validation.payoutRatio,
+        stake: input.stake,
+        label: input.label ?? `${input.type.toUpperCase()} (${input.coveredNumbers.join(', ')})`,
+        hotspotId: input.hotspotId,
+      });
     }
 
-    if (player.confirmed && this.config.turnMode === 'sequential') {
-      return { ok: false, error: 'Player has already confirmed turn' };
-    }
-
-    if (!Number.isFinite(input.stake) || input.stake <= 0) {
-      return { ok: false, error: 'Stake must be positive' };
-    }
-    if (input.stake < this.config.tableMin) {
-      return { ok: false, error: `Minimum bet is $${this.config.tableMin}` };
-    }
-    if (input.stake > this.config.tableMax) {
-      return { ok: false, error: `Maximum bet is $${this.config.tableMax}` };
-    }
-
-    const existingSpotStake = this.bets
-      .filter((b) => b.playerId === player.id && b.hotspotId && b.hotspotId === input.hotspotId)
-      .reduce((sum, b) => sum + b.stake, 0);
-
-    if (existingSpotStake + input.stake > this.config.tableMax) {
-      return { ok: false, error: `Spot maximum is $${this.config.tableMax}` };
-    }
-
-    if (player.balance < input.stake) {
-      return { ok: false, error: 'Insufficient balance' };
-    }
-
-    const validation = validateBetDefinition(input.type, input.coveredNumbers, this.config.variant);
-    if (!validation.valid) {
-      return { ok: false, error: validation.reason ?? 'Invalid bet' };
-    }
-
-    player.balance -= input.stake;
-    const bet: Bet = {
-      id: `bet-${++this.betCounter}`,
-      playerId: player.id,
-      type: input.type,
-      coveredNumbers: [...input.coveredNumbers],
-      payoutRatio: validation.payoutRatio,
-      stake: input.stake,
-      label: input.label ?? `${input.type.toUpperCase()} (${input.coveredNumbers.join(', ')})`,
-      hotspotId: input.hotspotId,
-    };
-    this.bets.push(bet);
-    return { ok: true, bet };
+    player.balance -= totalStake;
+    this.betCounter += newBets.length;
+    this.bets.push(...newBets);
+    return { ok: true, bets: newBets };
   }
 
   public undoLastBet(playerId = this.activePlayer.id): Bet | null {
-    if (this.roundState !== 'BETTING_OPEN') return null;
-    if (this.config.turnMode === 'sequential' && playerId !== this.activePlayer.id) {
-      return null;
-    }
-    for (let i = this.bets.length - 1; i >= 0; i--) {
-      if (this.bets[i].playerId === playerId) {
-        const [removed] = this.bets.splice(i, 1);
-        const player = this.players.find((p) => p.id === playerId);
-        if (player) {
-          player.balance += removed.stake;
-        }
-        return removed;
-      }
-    }
-    return null;
+    const { player } = this.findBettor(playerId);
+    if (!player) return null;
+    const index = this.bets.findLastIndex((b) => b.playerId === playerId);
+    if (index === -1) return null;
+    const [removed] = this.bets.splice(index, 1);
+    player.balance += removed.stake;
+    return removed;
   }
 
   public clearPlayerBets(playerId = this.activePlayer.id): number {
-    if (this.roundState !== 'BETTING_OPEN') return 0;
-    if (this.config.turnMode === 'sequential' && playerId !== this.activePlayer.id) {
-      return 0;
-    }
-    const player = this.players.find((p) => p.id === playerId);
+    const { player } = this.findBettor(playerId);
     if (!player) return 0;
-    let refunded = 0;
-    this.bets = this.bets.filter((b) => {
-      if (b.playerId === playerId) {
-        refunded += b.stake;
-        return false;
-      }
-      return true;
-    });
+    const refunded = this.getPlayerActiveStake(playerId);
+    this.bets = this.bets.filter((b) => b.playerId !== playerId);
     player.balance += refunded;
     return refunded;
   }
@@ -987,82 +1067,23 @@ export class RouletteGameEngine {
   }
 
   public doublePlayerBets(playerId = this.activePlayer.id): { ok: boolean; error?: string } {
-    if (this.roundState !== 'BETTING_OPEN') {
-      return { ok: false, error: 'Betting is locked' };
-    }
-    if (this.config.turnMode === 'sequential' && playerId !== this.activePlayer.id) {
-      return { ok: false, error: 'Not active player' };
-    }
-    const player = this.players.find((p) => p.id === playerId);
-    if (!player) return { ok: false, error: 'Player not found' };
-
     const playerBets = this.bets.filter((b) => b.playerId === playerId);
     if (playerBets.length === 0) {
       return { ok: false, error: 'No bets to double' };
     }
-
-    const needed = playerBets.reduce((s, b) => s + b.stake, 0);
-    if (player.balance < needed) {
-      return { ok: false, error: 'Insufficient balance to double' };
-    }
-
-    // Check table max per hotspot
-    const spotTotals = new Map<string, number>();
-    for (const b of playerBets) {
-      const key = b.hotspotId ?? b.id;
-      spotTotals.set(key, (spotTotals.get(key) ?? 0) + b.stake);
-    }
-    for (const [, amt] of spotTotals) {
-      if (amt * 2 > this.config.tableMax) {
-        return { ok: false, error: `Doubling exceeds table max ($${this.config.tableMax})` };
-      }
-    }
-
-    for (const b of playerBets) {
-      this.placeBet({
-        playerId,
-        type: b.type,
-        coveredNumbers: b.coveredNumbers,
-        stake: b.stake,
-        label: b.label,
-        hotspotId: b.hotspotId,
-      });
-    }
-    return { ok: true };
+    return this.placeBets(playerBets, playerId);
   }
 
   public rebetPlayer(playerId = this.activePlayer.id): { ok: boolean; error?: string } {
-    if (this.roundState !== 'BETTING_OPEN') {
-      return { ok: false, error: 'Betting is locked' };
-    }
-    if (this.config.turnMode === 'sequential' && playerId !== this.activePlayer.id) {
-      return { ok: false, error: 'Not active player' };
-    }
-    const player = this.players.find((p) => p.id === playerId);
-    if (!player) return { ok: false, error: 'Player not found' };
-    if (player.lastRoundBets.length === 0) {
+    const lastBets = this.players.find((p) => p.id === playerId)?.lastRoundBets ?? [];
+    if (lastBets.length === 0) {
       return { ok: false, error: 'No previous round bets' };
     }
-    const totalNeeded = player.lastRoundBets.reduce((s, b) => s + b.stake, 0);
-    if (player.balance < totalNeeded) {
-      return { ok: false, error: 'Insufficient balance to rebet' };
-    }
-
-    for (const prev of player.lastRoundBets) {
-      this.placeBet({
-        playerId,
-        type: prev.type,
-        coveredNumbers: prev.coveredNumbers,
-        stake: prev.stake,
-        label: prev.label,
-        hotspotId: prev.hotspotId,
-      });
-    }
-    return { ok: true };
+    return this.placeBets(lastBets, playerId);
   }
 
   /**
-   * Confirms the active player's turn in sequential mode.
+   * Confirms a player's turn. In sequential mode only the active player can confirm.
    * Returns { allConfirmed } indicating whether all players are ready for spin.
    */
   public confirmPlayerTurn(playerId = this.activePlayer.id): {
@@ -1070,10 +1091,7 @@ export class RouletteGameEngine {
     allConfirmed: boolean;
     nextPlayer: Player | null;
   } {
-    if (this.roundState !== 'BETTING_OPEN') {
-      return { ok: false, allConfirmed: false, nextPlayer: null };
-    }
-    const player = this.players.find((p) => p.id === playerId);
+    const { player } = this.findBettor(playerId);
     if (!player) {
       return { ok: false, allConfirmed: false, nextPlayer: null };
     }
@@ -1083,7 +1101,9 @@ export class RouletteGameEngine {
     if (nextIdx === -1) {
       return { ok: true, allConfirmed: true, nextPlayer: null };
     }
-    this.activePlayerIndex = nextIdx;
+    if (this.config.turnMode === 'sequential') {
+      this.activePlayerIndex = nextIdx;
+    }
     return { ok: true, allConfirmed: false, nextPlayer: this.players[nextIdx] };
   }
 
@@ -1095,6 +1115,10 @@ export class RouletteGameEngine {
     }
     if (this.bets.length === 0) {
       return { ok: false, error: 'Place at least one bet before spinning' };
+    }
+    const waitingFor = this.players.find((p) => !p.confirmed);
+    if (this.config.turnMode === 'sequential' && waitingFor) {
+      return { ok: false, error: `Waiting for ${waitingFor.name} to confirm` };
     }
     this.roundState = 'SPIN_INITIATED';
     return { ok: true };
@@ -1180,8 +1204,8 @@ export class RouletteGameEngine {
       totalWagered,
       totalReturned,
     });
-    if (this.history.length > 50) {
-      this.history.length = 50;
+    if (this.history.length > HISTORY_LIMIT) {
+      this.history.length = HISTORY_LIMIT;
     }
 
     this.lastSettlement = {
@@ -1200,10 +1224,7 @@ export class RouletteGameEngine {
     this.roundState = 'ROUND_CLEANUP';
     this.bets = [];
     this.winningPocket = null;
-    this.players.forEach((p) => {
-      p.confirmed = false;
-    });
-    this.activePlayerIndex = 0;
+    this.resetTurns();
     this.roundNumber += 1;
     this.roundState = 'BETTING_OPEN';
   }

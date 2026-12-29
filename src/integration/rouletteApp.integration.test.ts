@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { mountRouletteApp, type MountedRouletteApp } from '../app';
 import { buildCanvasHotspots } from '../canvas/tableGeometry';
+import { BETTING_SECONDS } from '../game/roundController';
 
 const NOOP = () => {};
 
@@ -86,6 +87,26 @@ function createStubCanvasContext(): Record<string, unknown> {
   };
 }
 
+function clickSpot(id: string): void {
+  const spot = buildCanvasHotspots('european').find((h) => h.def.id === id)!;
+  getEl('roulette-canvas', HTMLCanvasElement).dispatchEvent(
+    new MouseEvent('click', { clientX: spot.x, clientY: spot.y, bubbles: true })
+  );
+}
+
+const clickButton = (id: string) => getEl(id, HTMLButtonElement).click();
+const feedback = () => getEl('feedback-line', HTMLElement).textContent;
+
+function applySetup(change: () => void = NOOP): void {
+  clickButton('btn-setup');
+  change();
+  getEl('setup-form', HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+}
+
+const useOpenTable = () => {
+  getEl('cfg-turn-mode', HTMLSelectElement).value = 'simultaneous';
+};
+
 describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
   let mounted: MountedRouletteApp | null = null;
   let originalGetContextDescriptor: PropertyDescriptor | undefined;
@@ -94,6 +115,7 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     document.body.innerHTML = loadBodyFromIndexHtml();
 
     originalGetContextDescriptor = Object.getOwnPropertyDescriptor(
@@ -297,5 +319,123 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
 
     expect(document.querySelectorAll('#seats-strip .seat-card')).toHaveLength(3);
     expect(getEl('btn-confirm', HTMLButtonElement).style.display).toBe('none');
+  });
+
+  it('refunds chips on the table when the setup is applied', () => {
+    mounted = mountRouletteApp();
+    clickSpot('red');
+    applySetup();
+    expect(mounted.engine.bets).toHaveLength(0);
+    expect(mounted.engine.players[0].balance).toBe(1000);
+  });
+
+  it('pauses the bot while the setup is open and finishes the round afterwards', () => {
+    mounted = mountRouletteApp();
+    clickSpot('red');
+    clickButton('btn-confirm');
+    clickButton('btn-setup');
+    vi.advanceTimersByTime(10_000);
+    expect(mounted.engine.roundState).toBe('BETTING_OPEN');
+
+    clickButton('btn-close-setup');
+    vi.advanceTimersByTime(8_000);
+    expect(mounted.engine.history).toHaveLength(1);
+    expect(mounted.engine.roundState).toBe('BETTING_OPEN');
+  });
+
+  it('does not let a bot bet twice when the setup interrupts its turn', () => {
+    mounted = mountRouletteApp();
+    clickSpot('red');
+    clickButton('btn-confirm');
+    vi.advanceTimersByTime(700);
+    const stake = mounted.engine.getPlayerActiveStake('p2');
+    expect(stake).toBeGreaterThan(0);
+    clickButton('btn-setup');
+    clickButton('btn-close-setup');
+    vi.advanceTimersByTime(700);
+    expect(mounted.engine.getPlayerActiveStake('p2')).toBe(stake);
+  });
+
+  it('gives the turn back when nobody bets', () => {
+    mounted = mountRouletteApp();
+    mounted.engine.players[1].balance = 0;
+    clickButton('btn-confirm');
+    vi.advanceTimersByTime(5_000);
+    expect(mounted.engine.activePlayer.id).toBe('p1');
+    expect(getEl('btn-confirm', HTMLButtonElement).disabled).toBe(false);
+    expect(feedback()).toContain('Place at least one bet');
+  });
+
+  it('stops and explains when everyone is out of money', () => {
+    mounted = mountRouletteApp();
+    mounted.engine.players.forEach((p) => (p.balance = 0));
+    clickButton('btn-confirm');
+    vi.advanceTimersByTime(5_000);
+    expect(feedback()).toContain('Reset the bankrolls');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reports a La Partage refund as a loss', () => {
+    mounted = mountRouletteApp({ rng: () => 0 });
+    applySetup(() => {
+      getEl('cfg-la-partage', HTMLInputElement).checked = true;
+      useOpenTable();
+      document.querySelector<HTMLButtonElement>('.seg-btn[data-count="1"]')!.click();
+    });
+    clickSpot('red');
+    clickSpot('red');
+    clickButton('btn-spin');
+    vi.advanceTimersByTime(5_000);
+    expect(feedback()).toBe('Player 1 lost $5 and got $5 back');
+  });
+
+  it('spins the open table when the countdown ends', () => {
+    mounted = mountRouletteApp();
+    applySetup(useOpenTable);
+    vi.advanceTimersByTime(60_000);
+    expect(mounted.engine.roundState).toBe('BETTING_OPEN');
+
+    clickSpot('red');
+    vi.advanceTimersByTime((BETTING_SECONDS - 1) * 1000);
+    expect(mounted.engine.roundState).toBe('BETTING_OPEN');
+    vi.advanceTimersByTime(1000);
+    expect(mounted.engine.roundState).toBe('SPIN_INITIATED');
+  });
+
+  it('keeps balances and settings after a reload', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(useOpenTable);
+    clickSpot('red');
+    clickButton('btn-spin');
+    vi.advanceTimersByTime(8_000);
+    mounted.destroy();
+
+    mounted = mountRouletteApp();
+    expect(mounted.engine.config.turnMode).toBe('simultaneous');
+    expect(mounted.engine.players[0].balance).toBe(1005);
+  });
+
+  it.each(['not json', '{}', '{"players":[{"name":"A","isBot":false,"balance":-5}]}'])(
+    'starts a new table when the saved one is broken: %s',
+    (saved) => {
+      window.localStorage.setItem('roulette-board:table', saved);
+      mounted = mountRouletteApp();
+      expect(mounted.engine.players.map((p) => p.balance)).toEqual([1000, 1000]);
+    }
+  );
+
+  it('places and undoes bets with the keyboard', () => {
+    mounted = mountRouletteApp();
+    const canvas = getEl('roulette-canvas', HTMLCanvasElement);
+    const press = (key: string) =>
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press('ArrowRight');
+    expect(feedback()).toBe('Straight Up 1, pays 35 to 1');
+    press('ArrowRight');
+    expect(feedback()).toBe('Split 1 / 4, pays 17 to 1');
+    press('Enter');
+    expect(mounted.engine.bets.map((b) => b.hotspotId)).toEqual(['split-1-4']);
+    press('Backspace');
+    expect(mounted.engine.bets).toHaveLength(0);
   });
 });
