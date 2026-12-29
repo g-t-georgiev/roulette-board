@@ -186,11 +186,11 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     const chips = document.querySelectorAll('#chip-rack .chip-btn');
     expect(chips).toHaveLength(5);
     expect(Array.from(chips).map((c) => c.textContent?.trim())).toEqual([
-      '$1',
-      '$5',
-      '$25',
-      '$100',
-      '$500',
+      '1',
+      '5',
+      '25',
+      '100',
+      '500',
     ]);
 
     const seatCards = document.querySelectorAll('#seats-strip .seat-card');

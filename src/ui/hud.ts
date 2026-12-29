@@ -49,7 +49,7 @@ export function createHud(
   btnSpin.addEventListener('click', actions.spin, { signal });
 
   const chipButtons = CHIP_DENOMINATIONS.map((value) => {
-    const btn = createElement('button', 'chip-btn', createElement('span', '', `$${value}`));
+    const btn = createElement('button', 'chip-btn', createElement('span', '', String(value)));
     btn.type = 'button';
     btn.dataset.value = String(value);
     btn.setAttribute('aria-label', `$${value} chip`);

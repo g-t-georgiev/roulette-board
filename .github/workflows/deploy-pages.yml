@@ -15,10 +15,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: Build all branches & deploy
@@ -30,6 +26,12 @@ jobs:
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.head_branch != 'dev') &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    # Deploys run one after another and never cancel each other. The group is set on the job,
+    # so runs that skip it do not join the line.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+      queue: max
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
