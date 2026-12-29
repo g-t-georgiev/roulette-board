@@ -114,7 +114,6 @@ export function mountRouletteApp(options?: {
     wheel,
     () => ({
       variant: engine.config.variant,
-      laPartage: engine.config.laPartage,
       roundState: engine.roundState,
       bets: engine.bets,
       players: engine.players,

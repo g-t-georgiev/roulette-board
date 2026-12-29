@@ -11,6 +11,8 @@ export interface SettlementPlan {
   payouts: Payout[];
   /** Chips that stay on the table until the players take them. */
   kept: ChipStack[];
+  /** Chips that wait for the next spin. */
+  imprisoned: ChipStack[];
   /** When the players take their chips. */
   collectStart: number;
   duration: number;
@@ -116,8 +118,13 @@ export function planSettlement(
       players
     );
   // With La Partage one half of the stake is raked in, and the other half stays with the player
-  const losing = stacksOf((r) => (r.won ? 0 : r.bet.stake - r.payoutReturn));
+  const losing = stacksOf((r) => (r.won || r.imprisoned ? 0 : r.bet.stake - r.payoutReturn));
   const kept = stacksOf((r) => (r.won ? r.bet.stake : r.payoutReturn));
+  const imprisoned = buildStacks(
+    results.filter((r) => r.imprisoned).map((r) => Object.assign({}, r.bet, { imprisoned: true })),
+    hotspots,
+    players
+  );
   const winnings = stacksOf((r) => (r.won ? r.netProfit : 0));
   for (const stack of winnings) {
     stack.chips = breakIntoChips(stack.total);
@@ -150,6 +157,7 @@ export function planSettlement(
     strokes,
     payouts,
     kept,
+    imprisoned,
     collectStart,
     duration: Math.max(MIN_SECONDS, end + 0.15),
     cues,

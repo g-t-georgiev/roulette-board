@@ -19,13 +19,17 @@ export function describeResults(
 ): string {
   return players
     .flatMap((player) => {
+      const waiting = summary.results
+        .filter((res) => res.imprisoned && res.bet.playerId === player.id)
+        .reduce((sum, res) => sum + res.bet.stake, 0);
+      const inPrison = waiting > 0 ? [`${player.name} has ${formatMoney(waiting)} in prison`] : [];
       const totals = summary.playerTotals[player.id];
-      if (!totals || totals.wagered === 0) return [];
+      if (!totals || totals.wagered === 0) return inPrison;
       const { net, returned } = totals;
-      if (net > 0) return [`${player.name} won ${formatMoney(net)}`];
-      if (net === 0) return [`${player.name} broke even`];
+      if (net > 0) return [`${player.name} won ${formatMoney(net)}`, ...inPrison];
+      if (net === 0) return [`${player.name} broke even`, ...inPrison];
       const lost = `${player.name} lost ${formatMoney(-net)}`;
-      return [returned > 0 ? `${lost} and got ${formatMoney(returned)} back` : lost];
+      return [returned > 0 ? `${lost} and got ${formatMoney(returned)} back` : lost, ...inPrison];
     })
     .join(', ');
 }

@@ -15,7 +15,7 @@ const HOTSPOTS = buildCanvasHotspots('european');
 
 function settle(bets: [playerId: string, spot: string, stake: number][], pocketIndex: number) {
   const engine = new RouletteGameEngine({
-    config: { turnMode: 'simultaneous', laPartage: true },
+    config: { turnMode: 'simultaneous', zeroRule: 'laPartage' },
     rng: () => pocketIndex,
   });
   for (const [playerId, spot, stake] of bets) {

@@ -267,7 +267,7 @@ export class RoundController {
 
   /** Skips bots that already bet, because the setup dialog can interrupt their turn. */
   private placeBetsFor(bot: Player): void {
-    if (this.engine.getPlayerActiveStake(bot.id) > 0) return;
+    if (this.engine.getOpenStake(bot.id) > 0) return;
     if (placeBotBets(this.engine, bot) > 0) this.events.botBetPlaced();
     this.events.changed();
   }

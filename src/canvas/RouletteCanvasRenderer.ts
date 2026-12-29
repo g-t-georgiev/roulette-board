@@ -43,7 +43,6 @@ import {
 
 export interface RendererSnapshot {
   variant: WheelVariant;
-  laPartage: boolean;
   roundState: RoundState;
   bets: readonly Bet[];
   players: readonly Player[];
@@ -1148,7 +1147,10 @@ export class RouletteCanvasRenderer {
     }
     const landed = snap.bets.filter((bet) => (this.betAges.get(bet.id) ?? 0) >= PLACE_SECONDS);
     const stacks = buildStacks(landed, this.hotspots, snap.players);
-    for (const stack of stacks) this.drawStack(ctx, stack.x, stack.y, stack);
+    for (const stack of stacks) {
+      if (stack.imprisoned) this.drawImprisoned(ctx, stack);
+      else this.drawStack(ctx, stack.x, stack.y, stack);
+    }
     for (const bet of snap.bets) {
       const age = this.betAges.get(bet.id) ?? 0;
       if (age < PLACE_SECONDS) this.drawFlyingBet(ctx, snap, bet, age / PLACE_SECONDS, stacks);
@@ -1165,9 +1167,7 @@ export class RouletteCanvasRenderer {
   ): void {
     const [stack] = buildStacks([bet], this.hotspots, snap.players);
     if (!stack) return;
-    const below = stacks.find(
-      (s) => s.hotspotId === stack.hotspotId && s.playerId === stack.playerId
-    );
+    const below = stacks.find((s) => s.key === stack.key);
     const targetX = below?.x ?? stack.x;
     const targetY =
       (below?.y ?? stack.y) - Math.min(below?.chips.length ?? 0, MAX_VISIBLE_CHIPS) * STACK_STEP;
@@ -1189,6 +1189,7 @@ export class RouletteCanvasRenderer {
       return { x: x + (seat.x - x) * collect, y: y + (seat.y - y) * collect };
     };
 
+    for (const stack of plan.imprisoned) this.drawImprisoned(ctx, stack);
     for (const stack of plan.kept) {
       const point = towardsSeat(stack, stack.x, stack.y);
       this.drawStack(ctx, point.x, point.y, stack);
@@ -1254,6 +1255,17 @@ export class RouletteCanvasRenderer {
         label: isTop ? total : value,
       });
     });
+  }
+
+  /** A bet that waits for the next spin, at the edge of its box. */
+  private drawImprisoned(ctx: CanvasRenderingContext2D, stack: ChipStack): void {
+    this.drawStack(ctx, stack.x, stack.y, stack, 0.8);
+    ctx.save();
+    ctx.font = '700 11px "Chronica Pro", ui-sans-serif, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('Prison', stack.x, stack.y + CHIP_RADIUS + 9);
+    ctx.restore();
   }
 
   /** The croupier's rake: a long handle with a flat wooden head that pulls the chips in. */

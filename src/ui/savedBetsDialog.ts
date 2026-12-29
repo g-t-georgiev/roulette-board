@@ -68,7 +68,7 @@ export function createSavedBetsDialog(
         ? usable.map(createRow)
         : [createElement('p', 'field-label', 'Place bets on the table, then save them here.')])
     );
-    const hasBets = engine.getPlayerActiveStake(engine.activePlayer.id) > 0;
+    const hasBets = engine.getOpenStake(engine.activePlayer.id) > 0;
     const isFull = saved.length >= MAX_SAVED_BETS;
     btnSave.disabled = !hasBets || isFull;
     nameInput.disabled = btnSave.disabled;

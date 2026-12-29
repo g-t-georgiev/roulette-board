@@ -399,9 +399,9 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
   it('reports a La Partage refund as a loss', () => {
     mounted = mountRouletteApp({ rng: () => 0 });
     applySetup(() => {
-      getEl('cfg-la-partage', HTMLInputElement).checked = true;
+      getEl('cfg-zero-rule', HTMLSelectElement).value = 'laPartage';
       useOpenTable();
-      document.querySelector<HTMLButtonElement>('.seg-btn[data-count="1"]')!.click();
+      document.querySelector<HTMLButtonElement>('#seat-count-control [data-count="1"]')!.click();
     });
     clickSpot('red');
     clickSpot('red');
@@ -694,5 +694,40 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     });
     clickButton('btn-guide');
     expect(getEl('guide-edge', HTMLElement).textContent).toContain('5.3%');
+  });
+
+  it('keeps a bet in prison for the next spin, and does not lose it on a reload', () => {
+    const pockets = [0, 1];
+    mounted = mountRouletteApp({ rng: () => pockets.shift() ?? 0 });
+    const { engine } = mounted;
+    applySetup(() => {
+      useOpenTable();
+      getEl('cfg-zero-rule', HTMLSelectElement).value = 'enPrison';
+      document.querySelector<HTMLButtonElement>('#seat-count-control [data-count="1"]')!.click();
+    });
+    clickSpot('red');
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(feedback()).toBe('Player 1 has $5 in prison');
+    expect(shownBalance()).toBe('$995');
+    expect(getEl('btn-undo', HTMLButtonElement).disabled).toBe(true);
+    const saved = JSON.parse(window.localStorage.getItem('roulette-board:table') ?? '');
+    expect(saved).toMatchObject({ zeroRule: 'enPrison', players: [{ balance: 1000 }] });
+
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(feedback()).toBe('Player 1 broke even');
+    expect(shownBalance()).toBe('$1,000');
+  });
+
+  it('still reads tables that were saved with the old La Partage switch', () => {
+    window.localStorage.setItem(
+      'roulette-board:table',
+      JSON.stringify({ laPartage: true, players: [{ name: 'A', isBot: false, balance: 10 }] })
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(mounted.engine.config.zeroRule).toBe('laPartage');
   });
 });
