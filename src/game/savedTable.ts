@@ -4,6 +4,7 @@ import {
   type RouletteGameEngine,
   type TurnMode,
   type WheelVariant,
+  type ZeroRule,
 } from '../engine/rouletteEngine';
 import { isRecord, readStored, writeStored } from './storage';
 
@@ -12,7 +13,8 @@ const STORAGE_KEY = 'roulette-board:table';
 export interface SavedTable {
   variant: WheelVariant;
   turnMode: TurnMode;
-  laPartage: boolean;
+  zeroRule: ZeroRule;
+  luckyNumbers: boolean;
   tableMin: number;
   tableMax: number;
   players: Array<Pick<PlayerSetup, 'name' | 'isBot'> & { balance: number }>;
@@ -26,6 +28,12 @@ function parsePlayer(value: unknown): SavedTable['players'][number] | null {
   return { name: name.slice(0, 20), isBot, balance };
 }
 
+function parseZeroRule({ zeroRule, laPartage }: Record<string, unknown>): ZeroRule {
+  if (zeroRule === 'laPartage' || zeroRule === 'enPrison') return zeroRule;
+  // Tables saved before there was a choice
+  return laPartage === true ? 'laPartage' : 'none';
+}
+
 function parseTable(value: unknown): SavedTable | null {
   if (!isRecord(value) || !Array.isArray(value.players)) return null;
   const players = value.players.map(parsePlayer).filter((p) => p !== null);
@@ -35,7 +43,8 @@ function parseTable(value: unknown): SavedTable | null {
   return {
     variant: value.variant === 'american' ? 'american' : 'european',
     turnMode: value.turnMode === 'simultaneous' ? 'simultaneous' : 'sequential',
-    laPartage: value.laPartage === true,
+    zeroRule: parseZeroRule(value),
+    luckyNumbers: value.luckyNumbers === true,
     ...(TABLE_LIMITS.find(({ tableMin }) => tableMin === value.tableMin) ?? TABLE_LIMITS[0]),
     players,
   };
@@ -46,15 +55,30 @@ export function loadTable(): SavedTable | null {
   return parseTable(readStored(STORAGE_KEY));
 }
 
-/** Saves settings and balances. Call it only while no chips are on the table. */
-export function saveTable({ config, players }: RouletteGameEngine): void {
+/**
+ * Saves settings and balances. Call it only while no open bets are on the table. Bets in prison
+ * go back to the saved balance, because the table itself is not saved.
+ */
+export function saveTable(engine: RouletteGameEngine): void {
+  const { config, players, lastSettlement, roundState, bets } = engine;
+  const waiting =
+    roundState === 'SWEEP_AND_PAYOUT'
+      ? (lastSettlement?.results ?? []).filter((res) => res.imprisoned).map((res) => res.bet)
+      : bets.filter((bet) => bet.imprisoned);
+  const getWaitingStake = (id: string) =>
+    waiting.filter((bet) => bet.playerId === id).reduce((sum, bet) => sum + bet.stake, 0);
   const table: SavedTable = {
     variant: config.variant,
     turnMode: config.turnMode,
-    laPartage: config.laPartage,
+    zeroRule: config.zeroRule,
+    luckyNumbers: config.luckyNumbers,
     tableMin: config.tableMin,
     tableMax: config.tableMax,
-    players: players.map(({ name, isBot, balance }) => ({ name, isBot, balance })),
+    players: players.map(({ id, name, isBot, balance }) => ({
+      name,
+      isBot,
+      balance: balance + getWaitingStake(id),
+    })),
   };
   writeStored(STORAGE_KEY, table);
 }

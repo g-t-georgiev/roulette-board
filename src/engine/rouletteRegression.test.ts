@@ -30,7 +30,8 @@ function playRound(engine: RouletteGameEngine) {
 describe('Roulette Rules & State Machine Regression Tests', () => {
   const euConfig: TableConfig = {
     variant: 'european',
-    laPartage: false,
+    zeroRule: 'none',
+    luckyNumbers: false,
     tableMin: 1,
     tableMax: 1000,
     turnMode: 'sequential',
@@ -121,17 +122,17 @@ describe('Roulette Rules & State Machine Regression Tests', () => {
 
   it('disables La Partage when switching to American and refuses 00 refunds under La Partage', () => {
     const engine = new RouletteGameEngine({
-      config: { variant: 'european', laPartage: true },
+      config: { variant: 'european', zeroRule: 'laPartage' },
     });
-    expect(engine.config.laPartage).toBe(true);
+    expect(engine.config.zeroRule).toBe('laPartage');
 
     // Switching to American forces laPartage off
-    engine.updateConfig({ variant: 'american', laPartage: true });
+    engine.updateConfig({ variant: 'american', zeroRule: 'laPartage' });
     expect(engine.config.variant).toBe('american');
-    expect(engine.config.laPartage).toBe(false);
+    expect(engine.config.zeroRule).toBe('none');
 
     // Re-enable European La Partage and test fractional odd-dollar refund ($5 -> $2.5)
-    engine.updateConfig({ variant: 'european', laPartage: true });
+    engine.updateConfig({ variant: 'european', zeroRule: 'laPartage' });
     const redHotspot = generateAllBetHotspots('european').find((h) => h.id === 'red')!;
     const oddBet: Bet = {
       id: 'odd5',

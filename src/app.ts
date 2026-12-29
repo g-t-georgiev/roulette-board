@@ -5,12 +5,14 @@ import { type CanvasHotspot } from './canvas/tableGeometry';
 import { getNeighbourBets, getSectionBets, WHEEL_SECTIONS } from './engine/announcedBets';
 import {
   CHIP_DENOMINATIONS,
+  getPayoutRatio,
   getWheelSequence,
   RouletteGameEngine,
   STARTING_BALANCE,
   type BetInput,
 } from './engine/rouletteEngine';
 import { formatMoney } from './format';
+import { createMatch, loadMatch, storeMatch } from './game/match';
 import { RoundController } from './game/roundController';
 import { describePocket } from './game/roundText';
 import { loadTable, saveTable } from './game/savedTable';
@@ -20,6 +22,7 @@ import { getElement } from './ui/dom';
 import { createGuideDialog } from './ui/guideDialog';
 import { createHud } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
+import { createMatchDialog } from './ui/matchDialog';
 import { createRacetrack } from './ui/racetrack';
 import { createSavedBetsDialog } from './ui/savedBetsDialog';
 import { createSettingsDialog } from './ui/settingsDialog';
@@ -67,6 +70,8 @@ export function mountRouletteApp(options?: {
   let selectedChipValue: number = CHIP_DENOMINATIONS[1];
   let announcement = '';
   let isDialogOpen = false;
+  let match = loadMatch();
+  let lastMatchId = '';
 
   const canvas = getElement('roulette-canvas', HTMLCanvasElement);
   const btnSound = getElement('btn-sound', HTMLButtonElement);
@@ -114,21 +119,26 @@ export function mountRouletteApp(options?: {
     wheel,
     () => ({
       variant: engine.config.variant,
-      laPartage: engine.config.laPartage,
       roundState: engine.roundState,
       bets: engine.bets,
       players: engine.players,
       activePlayer: engine.activePlayer,
       selectedChipValue,
       winningPocket: engine.winningPocket,
+      luckyNumbers: engine.luckyNumbers,
+      hasLuckyNumbers: engine.config.luckyNumbers,
       lastSettlement: engine.lastSettlement,
       history: engine.history,
       announcement,
+      matchStatus: match?.describe() ?? '',
     }),
     {
       onHotspotClick: placeBet,
       onHotspotRightClick: undo,
-      onHotspotFocus: ({ def }) => hud.setFeedback(`${def.label}, pays ${def.payoutRatio} to 1`),
+      onHotspotFocus: ({ def }) => {
+        const ratio = getPayoutRatio(def.type, def.payoutRatio, engine.config);
+        hud.setFeedback(`${def.label}, pays ${ratio} to 1`);
+      },
       onBallHit: (hit) => soundEngine.playBallHit(hit),
       onBallRoll: (speed) => soundEngine.setRollingSpeed(speed),
       onChipsMoved: (count) => soundEngine.playChipClatter(count),
@@ -174,15 +184,17 @@ export function mountRouletteApp(options?: {
         soundEngine.vibrate(60);
       }
       saveTable(engine);
+      match?.countSpin();
       if (engine.lastSettlement) statistics.add(engine.lastSettlement);
       const { collectStart, duration } = renderer.startSettlement();
       // The balance rises while the players take their chips
       hud.countWinnings(collectStart, COLLECT_SECONDS);
       return duration;
     },
+    roundFinished: showMatchResult,
   });
 
-  const destroySetup = createSetupDialog(engine, {
+  const destroySetup = createSetupDialog(engine, () => match?.rules.id ?? '', {
     opened: () => {
       isDialogOpen = true;
       syncPause();
@@ -191,12 +203,12 @@ export function mountRouletteApp(options?: {
       isDialogOpen = false;
       syncPause();
     },
-    applied: ({ config, players }) => {
+    applied: ({ config, players, matchId }) => {
       // The resting ball would sit between two pockets of the other wheel
       if (config.variant !== engine.config.variant) wheel.hideBall();
       engine.updateConfig(config);
       engine.setPlayers(players);
-      saveTable(engine);
+      startMatch(matchId);
       hud.setFeedback('Table updated.');
       isDialogOpen = false;
       round.openBetting();
@@ -214,6 +226,15 @@ export function mountRouletteApp(options?: {
       syncPause();
     },
   };
+
+  const matchDialog = createMatchDialog({
+    ...pauseWhileOpen,
+    playAgain: () => {
+      startMatch(lastMatchId);
+      hud.setFeedback('');
+      round.openBetting();
+    },
+  });
 
   const guide = createGuideDialog(engine, pauseWhileOpen);
 
@@ -233,6 +254,26 @@ export function mountRouletteApp(options?: {
   });
 
   const landscape = createLandscapeGuard(syncPause);
+
+  /** Starts the game with this id, or free play when there is none. */
+  function startMatch(id: string): void {
+    match = createMatch(id);
+    storeMatch(match);
+    if (match) {
+      engine.setPlayers(engine.players.map((p) => ({ ...p, balance: STARTING_BALANCE })));
+    }
+    saveTable(engine);
+  }
+
+  /** Free play goes on after the last spin, with the balances of the game. */
+  function showMatchResult(): void {
+    const result = match?.getResult(engine);
+    if (!match || !result) return;
+    lastMatchId = match.rules.id;
+    match = null;
+    storeMatch(null);
+    matchDialog.show(result);
+  }
 
   function placeBet({ def }: CanvasHotspot): void {
     if (!engine.canHumanBet) return;
@@ -307,6 +348,7 @@ export function mountRouletteApp(options?: {
   syncPause();
   round.openBetting();
   guide.openOnFirstVisit();
+  showMatchResult();
 
   return {
     engine,
@@ -317,6 +359,7 @@ export function mountRouletteApp(options?: {
       destroySettings();
       destroyStatistics();
       guide.destroy();
+      matchDialog.destroy();
       landscape.destroy();
       hud.destroy();
       racetrack.destroy();

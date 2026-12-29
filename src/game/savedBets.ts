@@ -51,10 +51,10 @@ export function storeSavedBets(list: readonly SavedBets[]): void {
 }
 
 /** The bets of the active player, with one entry for each spot. */
-export function collectBets({ bets, activePlayer }: RouletteGameEngine): SavedBets['bets'] {
+export function collectBets(engine: RouletteGameEngine): SavedBets['bets'] {
   const stakes = new Map<string, number>();
-  for (const { playerId, hotspotId, stake } of bets) {
-    if (playerId !== activePlayer.id || hotspotId === undefined) continue;
+  for (const { hotspotId, stake } of engine.getOpenBets(engine.activePlayer.id)) {
+    if (hotspotId === undefined) continue;
     stakes.set(hotspotId, (stakes.get(hotspotId) ?? 0) + stake);
   }
   return Array.from(stakes, ([spot, stake]) => ({ spot, stake }));

@@ -1,3 +1,5 @@
+import { drawLuckyNumbers, PLAIN_STRAIGHT_PAYOUT, type LuckyNumber } from './luckyNumbers';
+
 /**
  * Pure, framework-agnostic Roulette Rules & State Engine.
  * Zero DOM or UI dependencies.
@@ -47,6 +49,8 @@ export interface Bet {
   hotspotId?: string;
   /** Chips of one announced bet have the same number, and are undone together. */
   group?: number;
+  /** Waits for the next spin under the en prison rule. The player cannot change it. */
+  imprisoned?: boolean;
 }
 
 export interface BetHotspotDefinition {
@@ -61,6 +65,8 @@ export interface BetSettlementResult {
   bet: Bet;
   won: boolean;
   laPartageRefund: boolean;
+  /** The stake is neither won nor lost yet. It stays on the table for the next spin. */
+  imprisoned: boolean;
   payoutReturn: number; // total returned to player (stake + profit, or 0.5*stake for La Partage, or 0)
   netProfit: number; // payoutReturn - stake
 }
@@ -92,9 +98,14 @@ export interface BetInput {
   hotspotId?: string;
 }
 
+/** What happens to even-money bets when the ball lands on the single zero. */
+export type ZeroRule = 'none' | 'laPartage' | 'enPrison';
+
 export interface TableConfig {
   variant: WheelVariant;
-  laPartage: boolean;
+  zeroRule: ZeroRule;
+  /** Some numbers pay more in each round, and all others pay less. */
+  luckyNumbers: boolean;
   tableMin: number;
   tableMax: number;
   turnMode: TurnMode;
@@ -729,35 +740,56 @@ export function generateAllBetHotspots(variant: WheelVariant): BetHotspotDefinit
 /**
  * Pure data-driven bet settlement: evaluates bet strictly via bet.coveredNumbers.includes(winningPocket).
  */
+/** The payout of a bet spot at this table, without the lucky numbers of the round. */
+export function getPayoutRatio(
+  type: BetType,
+  normalRatio: number,
+  { luckyNumbers }: Pick<TableConfig, 'luckyNumbers'>
+): number {
+  return luckyNumbers && type === 'straight' ? PLAIN_STRAIGHT_PAYOUT : normalRatio;
+}
+
 export function settleBet(
   bet: Bet,
   winningPocket: PocketValue,
-  config: TableConfig
+  config: TableConfig,
+  luckyNumbers: readonly LuckyNumber[] = []
 ): BetSettlementResult {
   const won = bet.coveredNumbers.includes(winningPocket);
   if (won) {
-    const payoutReturn = bet.stake + bet.stake * bet.payoutRatio;
+    // A bet that comes out of prison only gets its stake back
+    const lucky = bet.type === 'straight' && luckyNumbers.find((n) => n.pocket === winningPocket);
+    const ratio = lucky ? lucky.multiplier : bet.payoutRatio;
+    const payoutReturn = bet.imprisoned ? bet.stake : bet.stake + bet.stake * ratio;
     return {
       bet,
       won: true,
       laPartageRefund: false,
+      imprisoned: false,
       payoutReturn,
       netProfit: payoutReturn - bet.stake,
     };
   }
 
-  // La Partage: European only, ball lands on 0, even-money outside bets return 50% of stake
-  if (
-    config.variant === 'european' &&
-    config.laPartage &&
-    winningPocket === 0 &&
-    EVEN_MONEY_BET_TYPES.has(bet.type)
-  ) {
+  const isSavedByZero =
+    config.variant === 'european' && winningPocket === 0 && EVEN_MONEY_BET_TYPES.has(bet.type);
+  if (isSavedByZero && config.zeroRule === 'enPrison') {
+    return {
+      bet,
+      won: false,
+      laPartageRefund: false,
+      imprisoned: true,
+      payoutReturn: 0,
+      netProfit: 0,
+    };
+  }
+  if (isSavedByZero && config.zeroRule === 'laPartage') {
     const payoutReturn = bet.stake * 0.5;
     return {
       bet,
       won: false,
       laPartageRefund: true,
+      imprisoned: false,
       payoutReturn,
       netProfit: payoutReturn - bet.stake,
     };
@@ -767,6 +799,7 @@ export function settleBet(
     bet,
     won: false,
     laPartageRefund: false,
+    imprisoned: false,
     payoutReturn: 0,
     netProfit: -bet.stake,
   };
@@ -845,6 +878,8 @@ export class RouletteGameEngine {
   public roundNumber = 1;
   public bets: Bet[] = [];
   public winningPocket: PocketValue | null = null;
+  /** The lucky numbers of this round. Drawn when betting is closed. */
+  public luckyNumbers: readonly LuckyNumber[] = [];
   public lastSettlement: RoundSettlementSummary | null = null;
   public history: RoundHistoryEntry[] = [];
 
@@ -859,7 +894,8 @@ export class RouletteGameEngine {
   }) {
     this.config = {
       variant: options?.config?.variant ?? 'european',
-      laPartage: options?.config?.laPartage ?? false,
+      zeroRule: options?.config?.zeroRule ?? 'none',
+      luckyNumbers: options?.config?.luckyNumbers ?? false,
       tableMin: options?.config?.tableMin ?? 1,
       tableMax: options?.config?.tableMax ?? 1000,
       turnMode: options?.config?.turnMode ?? 'sequential',
@@ -949,10 +985,21 @@ export class RouletteGameEngine {
       this.resetTurns();
     }
     if (this.config.variant === 'american') {
-      this.config.laPartage = false;
+      this.config.zeroRule = 'none';
     }
   }
 
+  /** The stake of the bets that the player can still change. */
+  public getOpenStake(playerId: string): number {
+    return this.getOpenBets(playerId).reduce((sum, b) => sum + b.stake, 0);
+  }
+
+  /** The bets that the player can still change. */
+  public getOpenBets(playerId: string): Bet[] {
+    return this.bets.filter((b) => b.playerId === playerId && !b.imprisoned);
+  }
+
+  /** The whole stake of a player on the table. */
   public getPlayerActiveStake(playerId: string): number {
     return this.bets.filter((b) => b.playerId === playerId).reduce((sum, b) => sum + b.stake, 0);
   }
@@ -1041,7 +1088,7 @@ export class RouletteGameEngine {
         playerId: player.id,
         type: input.type,
         coveredNumbers: [...input.coveredNumbers],
-        payoutRatio: validation.payoutRatio,
+        payoutRatio: getPayoutRatio(input.type, validation.payoutRatio, this.config),
         stake: input.stake,
         label: input.label ?? `${input.type.toUpperCase()} (${input.coveredNumbers.join(', ')})`,
         hotspotId: input.hotspotId,
@@ -1066,7 +1113,7 @@ export class RouletteGameEngine {
   /** Takes back the last chip of the player, or all chips of an announced bet. */
   public undoLastBets(playerId = this.activePlayer.id): Bet[] {
     const { player } = this.findBettor(playerId);
-    const last = this.bets.findLast((b) => b.playerId === playerId);
+    const last = this.getOpenBets(playerId).at(-1);
     if (!player || !last) return [];
     const { group } = last;
     const removed = group === undefined ? [last] : this.bets.filter((b) => b.group === group);
@@ -1078,8 +1125,8 @@ export class RouletteGameEngine {
   public clearPlayerBets(playerId = this.activePlayer.id): number {
     const { player } = this.findBettor(playerId);
     if (!player) return 0;
-    const refunded = this.getPlayerActiveStake(playerId);
-    this.bets = this.bets.filter((b) => b.playerId !== playerId);
+    const refunded = this.getOpenStake(playerId);
+    this.bets = this.bets.filter((b) => b.playerId !== playerId || b.imprisoned);
     player.balance += refunded;
     return refunded;
   }
@@ -1095,7 +1142,7 @@ export class RouletteGameEngine {
   }
 
   public doublePlayerBets(playerId = this.activePlayer.id): { ok: boolean; error?: string } {
-    const playerBets = this.bets.filter((b) => b.playerId === playerId);
+    const playerBets = this.getOpenBets(playerId);
     if (playerBets.length === 0) {
       return { ok: false, error: 'No bets to double' };
     }
@@ -1160,6 +1207,7 @@ export class RouletteGameEngine {
     const sequence = getWheelSequence(this.config.variant);
     const index = this.rng(sequence.length);
     this.winningPocket = sequence[index];
+    if (this.config.luckyNumbers) this.luckyNumbers = drawLuckyNumbers(sequence, this.rng);
     return this.winningPocket;
   }
 
@@ -1187,13 +1235,15 @@ export class RouletteGameEngine {
 
     const winningPocket = this.winningPocket;
     const winningColor = getPocketColor(winningPocket);
-    const results = this.bets.map((bet) => settleBet(bet, winningPocket, this.config));
+    const results = this.bets.map((bet) =>
+      settleBet(bet, winningPocket, this.config, this.luckyNumbers)
+    );
 
     const playerTotals: Record<string, { wagered: number; returned: number; net: number }> = {};
     for (const p of this.players) {
       playerTotals[p.id] = { wagered: 0, returned: 0, net: 0 };
       p.lastRoundBets = this.bets
-        .filter((b) => b.playerId === p.id)
+        .filter((b) => b.playerId === p.id && !b.imprisoned)
         .map((b) => ({
           id: b.id,
           playerId: b.playerId,
@@ -1210,6 +1260,8 @@ export class RouletteGameEngine {
     let totalReturned = 0;
 
     for (const res of results) {
+      // It counts in the round that decides it
+      if (res.imprisoned) continue;
       totalWagered += res.bet.stake;
       totalReturned += res.payoutReturn;
 
@@ -1250,8 +1302,11 @@ export class RouletteGameEngine {
       throw new Error(`Invalid transition to ROUND_CLEANUP from ${this.roundState}`);
     }
     this.roundState = 'ROUND_CLEANUP';
-    this.bets = [];
+    this.bets = (this.lastSettlement?.results ?? [])
+      .filter((res) => res.imprisoned)
+      .map(({ bet }) => Object.assign(bet, { imprisoned: true, group: undefined }));
     this.winningPocket = null;
+    this.luckyNumbers = [];
     this.resetTurns();
     this.roundNumber += 1;
     this.roundState = 'BETTING_OPEN';

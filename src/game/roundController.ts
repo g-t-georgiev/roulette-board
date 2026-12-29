@@ -1,7 +1,7 @@
 import { type Player, type PocketValue, type RouletteGameEngine } from '../engine/rouletteEngine';
 import { type FlightTimes } from '../wheel/wheel';
 import { placeBotBets } from './bots';
-import { describePocket, describeResults } from './roundText';
+import { describeLuckyNumbers, describePocket, describeResults } from './roundText';
 
 export type FeedbackTone = 'neutral' | 'error' | 'win';
 
@@ -21,6 +21,8 @@ export interface RoundEvents {
   spinSkipped: () => void;
   /** Bets are paid. Returns how many seconds the croupier needs to move the chips. */
   settled: (anyWinners: boolean) => number;
+  /** The table is clear again. Betting opens right after this. */
+  roundFinished: () => void;
 }
 
 /** Time to bet at the open table, counted from the first human bet. */
@@ -131,6 +133,8 @@ export class RoundController {
     const winningPocket = this.engine.lockBetsAndDrawPocket();
     const flight = this.events.ballPlanned(winningPocket);
     this.events.announce('No more bets');
+    const { luckyNumbers } = this.engine;
+    if (luckyNumbers.length > 0) this.events.feedback(describeLuckyNumbers(luckyNumbers));
     this.events.changed();
     this.schedule(() => {
       this.engine.beginBallDrop();
@@ -162,6 +166,7 @@ export class RoundController {
     this.events.changed();
     this.schedule(() => {
       this.engine.cleanupRound();
+      this.events.roundFinished();
       this.openBetting();
     }, seconds * 1000);
   }
@@ -267,7 +272,7 @@ export class RoundController {
 
   /** Skips bots that already bet, because the setup dialog can interrupt their turn. */
   private placeBetsFor(bot: Player): void {
-    if (this.engine.getPlayerActiveStake(bot.id) > 0) return;
+    if (this.engine.getOpenStake(bot.id) > 0) return;
     if (placeBotBets(this.engine, bot) > 0) this.events.botBetPlaced();
     this.events.changed();
   }

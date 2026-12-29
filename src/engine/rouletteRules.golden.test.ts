@@ -228,12 +228,13 @@ describe('Golden Rules: Official European & American Roulette Invariants', () =>
 
     const euStandard: TableConfig = {
       variant: 'european',
-      laPartage: false,
+      zeroRule: 'none',
+      luckyNumbers: false,
       tableMin: 1,
       tableMax: 1000,
       turnMode: 'sequential',
     };
-    const euLaPartage: TableConfig = { ...euStandard, laPartage: true };
+    const euLaPartage: TableConfig = { ...euStandard, zeroRule: 'laPartage' };
     const usStandard: TableConfig = { ...euStandard, variant: 'american' };
 
     const euHotspots = generateAllBetHotspots('european');

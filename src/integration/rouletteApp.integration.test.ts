@@ -399,9 +399,9 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
   it('reports a La Partage refund as a loss', () => {
     mounted = mountRouletteApp({ rng: () => 0 });
     applySetup(() => {
-      getEl('cfg-la-partage', HTMLInputElement).checked = true;
+      getEl('cfg-zero-rule', HTMLSelectElement).value = 'laPartage';
       useOpenTable();
-      document.querySelector<HTMLButtonElement>('.seg-btn[data-count="1"]')!.click();
+      document.querySelector<HTMLButtonElement>('#seat-count-control [data-count="1"]')!.click();
     });
     clickSpot('red');
     clickSpot('red');
@@ -694,5 +694,114 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
     });
     clickButton('btn-guide');
     expect(getEl('guide-edge', HTMLElement).textContent).toContain('5.3%');
+  });
+
+  it('keeps a bet in prison for the next spin, and does not lose it on a reload', () => {
+    const pockets = [0, 1];
+    mounted = mountRouletteApp({ rng: () => pockets.shift() ?? 0 });
+    const { engine } = mounted;
+    applySetup(() => {
+      useOpenTable();
+      getEl('cfg-zero-rule', HTMLSelectElement).value = 'enPrison';
+      document.querySelector<HTMLButtonElement>('#seat-count-control [data-count="1"]')!.click();
+    });
+    clickSpot('red');
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(feedback()).toBe('Player 1 has $5 in prison');
+    expect(shownBalance()).toBe('$995');
+    expect(getEl('btn-undo', HTMLButtonElement).disabled).toBe(true);
+    const saved = JSON.parse(window.localStorage.getItem('roulette-board:table') ?? '');
+    expect(saved).toMatchObject({ zeroRule: 'enPrison', players: [{ balance: 1000 }] });
+
+    clickButton('btn-spin');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(feedback()).toBe('Player 1 broke even');
+    expect(shownBalance()).toBe('$1,000');
+  });
+
+  it('still reads tables that were saved with the old La Partage switch', () => {
+    window.localStorage.setItem(
+      'roulette-board:table',
+      JSON.stringify({ laPartage: true, players: [{ name: 'A', isBot: false, balance: 10 }] })
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(mounted.engine.config.zeroRule).toBe('laPartage');
+  });
+
+  it('announces the lucky numbers after the bets and remembers the mode', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    const { engine } = mounted;
+    applySetup(() => {
+      useOpenTable();
+      getEl('cfg-lucky-numbers', HTMLInputElement).checked = true;
+    });
+    expect(getEl('table-rules-summary', HTMLElement).textContent).toContain('Lucky Numbers');
+    clickSpot('straight-32');
+    expect(engine.bets[0].payoutRatio).toBe(29);
+    clickButton('btn-spin');
+    expect(engine.luckyNumbers).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(feedback()).toBe('Lucky: 32 pays 50 to 1, 15 pays 50 to 1');
+    clickButton('btn-skip');
+    waitFor(engine, 'BETTING_OPEN');
+    expect(engine.players[0].balance).toBe(1250);
+    const saved = JSON.parse(window.localStorage.getItem('roulette-board:table') ?? '');
+    expect(saved.luckyNumbers).toBe(true);
+  });
+
+  it('plays a challenge, continues it after a reload, and starts it again', () => {
+    mounted = mountRouletteApp({ rng: () => 1 });
+    applySetup(() => {
+      useOpenTable();
+      document.querySelector<HTMLButtonElement>('#seat-count-control [data-count="1"]')!.click();
+      setField('cfg-match', 'double');
+    });
+    const playRound = (id: string) => {
+      clickSpot(id);
+      clickButton('btn-spin');
+      clickButton('btn-skip');
+      waitFor(mounted!.engine, 'BETTING_OPEN');
+    };
+    const dialog = getEl('match-dialog', HTMLDialogElement);
+    playRound('red');
+    expect(dialog.open).toBe(false);
+
+    mounted.destroy();
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(JSON.parse(window.localStorage.getItem('roulette-board:match') ?? '')).toEqual({
+      id: 'double',
+      spinsPlayed: 1,
+    });
+    for (let i = 0; i < 6; i += 1) playRound('straight-32');
+    expect(dialog.open).toBe(true);
+    expect(getEl('match-title', HTMLElement).textContent).toBe('Goal Reached');
+    expect(getEl('match-text', HTMLElement).textContent).toBe('Player 1 has $2,055 after 7 spins.');
+
+    clickButton('btn-match-again');
+    expect(dialog.open).toBe(false);
+    expect(shownBalance()).toBe('$1,000');
+    playRound('red');
+    expect(shownBalance()).toBe('$1,005');
+  });
+
+  it('goes back to free play and keeps the balance after a challenge', () => {
+    window.localStorage.setItem(
+      'roulette-board:table',
+      JSON.stringify({ players: [{ name: 'A', isBot: false, balance: 1300 }] })
+    );
+    window.localStorage.setItem(
+      'roulette-board:match',
+      JSON.stringify({ id: 'double', spinsPlayed: 20 })
+    );
+    mounted = mountRouletteApp({ rng: () => 1 });
+    expect(getEl('match-title', HTMLElement).textContent).toBe('Goal Not Reached');
+    clickButton('btn-close-match');
+    expect(shownBalance()).toBe('$1,300');
+    clickButton('btn-setup');
+    expect(getEl('cfg-match', HTMLSelectElement).value).toBe('');
+    expect(window.localStorage.getItem('roulette-board:match')).toBe('null');
   });
 });

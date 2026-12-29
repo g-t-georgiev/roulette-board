@@ -3,14 +3,21 @@ import {
   type PlayerSetup,
   type RouletteGameEngine,
   type TableConfig,
+  type ZeroRule,
 } from '../engine/rouletteEngine';
+import { formatMoney } from '../format';
+import { MATCHES } from '../game/match';
 import { createElement, getElement } from './dom';
 
 export const PLAYER_COLORS = ['#EAB308', '#38BDF8', '#F472B6', '#A78BFA'] as const;
 
+const ZERO_RULES: readonly ZeroRule[] = ['none', 'laPartage', 'enPrison'];
+
 export interface SetupResult {
-  config: Pick<TableConfig, 'variant' | 'turnMode' | 'laPartage'>;
+  config: Pick<TableConfig, 'variant' | 'turnMode' | 'zeroRule' | 'luckyNumbers'>;
   players: PlayerSetup[];
+  /** Empty for free play. */
+  matchId: string;
 }
 
 export interface SetupDialogEvents {
@@ -50,6 +57,7 @@ function createPlayerRow(draft: PlayerSetup, idx: number): HTMLElement {
 /** Table rules and seats. Returns a function that removes its listeners. */
 export function createSetupDialog(
   engine: RouletteGameEngine,
+  getMatchId: () => string,
   events: SetupDialogEvents
 ): () => void {
   const dialog = getElement('setup-dialog', HTMLDialogElement);
@@ -57,16 +65,33 @@ export function createSetupDialog(
   const btnOpen = getElement('btn-setup', HTMLButtonElement);
   const btnClose = getElement('btn-close-setup', HTMLButtonElement);
   const btnReset = getElement('btn-reset-bankrolls', HTMLButtonElement);
+  const matchSelect = getElement('cfg-match', HTMLSelectElement);
+  const matchHint = getElement('match-hint', HTMLElement);
   const variantSelect = getElement('cfg-variant', HTMLSelectElement);
   const turnModeSelect = getElement('cfg-turn-mode', HTMLSelectElement);
-  const laPartageInput = getElement('cfg-la-partage', HTMLInputElement);
-  const laPartageRow = getElement('la-partage-row', HTMLElement);
+  const zeroRuleSelect = getElement('cfg-zero-rule', HTMLSelectElement);
+  const luckyNumbersInput = getElement('cfg-lucky-numbers', HTMLInputElement);
   const seatCountControl = getElement('seat-count-control', HTMLElement);
   const playerList = getElement('player-config-list', HTMLElement);
   const seatCountButtons = Array.from(
     seatCountControl.querySelectorAll<HTMLButtonElement>('.seg-btn')
   );
   const resetLabel = btnReset.textContent;
+
+  const freePlay = createElement('option', '', 'Free Play');
+  freePlay.value = '';
+  matchSelect.replaceChildren(
+    freePlay,
+    ...MATCHES.map(({ id, spins, goal }) => {
+      const option = createElement(
+        'option',
+        '',
+        `Challenge: ${formatMoney(goal)} in ${spins} spins`
+      );
+      option.value = id;
+      return option;
+    })
+  );
 
   let isOpen = false;
   let resetBankrolls = false;
@@ -79,9 +104,11 @@ export function createSetupDialog(
     resetBankrolls = false;
     btnReset.disabled = false;
     btnReset.textContent = resetLabel;
+    matchSelect.value = getMatchId();
     variantSelect.value = engine.config.variant;
     turnModeSelect.value = engine.config.turnMode;
-    laPartageInput.checked = engine.config.laPartage;
+    zeroRuleSelect.value = engine.config.zeroRule;
+    luckyNumbersInput.checked = engine.config.luckyNumbers;
     seatCount = engine.players.length;
     drafts = PLAYER_COLORS.map((color, idx) => {
       const player = engine.players.at(idx);
@@ -92,6 +119,7 @@ export function createSetupDialog(
         isBot: player?.isBot ?? true,
       };
     });
+    syncMatch();
     syncVariant();
     syncSeats();
     dialog.showModal();
@@ -105,11 +133,14 @@ export function createSetupDialog(
     events.cancelled();
   }
 
+  function syncMatch(): void {
+    matchHint.hidden = matchSelect.value === '';
+  }
+
   function syncVariant(): void {
     const isAmerican = variantSelect.value === 'american';
-    laPartageInput.disabled = isAmerican;
-    if (isAmerican) laPartageInput.checked = false;
-    laPartageRow.classList.toggle('is-disabled', isAmerican);
+    zeroRuleSelect.disabled = isAmerican;
+    if (isAmerican) zeroRuleSelect.value = 'none';
   }
 
   function syncSeats(): void {
@@ -128,10 +159,14 @@ export function createSetupDialog(
     dialog.close();
     const variant = variantSelect.value === 'american' ? 'american' : 'european';
     events.applied({
+      matchId: matchSelect.value,
       config: {
         variant,
         turnMode: turnModeSelect.value === 'simultaneous' ? 'simultaneous' : 'sequential',
-        laPartage: variant === 'european' && laPartageInput.checked,
+        luckyNumbers: luckyNumbersInput.checked,
+        zeroRule:
+          ZERO_RULES.find((rule) => variant === 'european' && rule === zeroRuleSelect.value) ??
+          'none',
       },
       players: drafts.slice(0, seatCount).map(({ id, name, color, isBot }) => ({
         id,
@@ -148,6 +183,7 @@ export function createSetupDialog(
   btnOpen.addEventListener('click', open, { signal });
   btnClose.addEventListener('click', () => dialog.close(), { signal });
   dialog.addEventListener('close', handleClosed, { signal });
+  matchSelect.addEventListener('change', syncMatch, { signal });
   variantSelect.addEventListener('change', syncVariant, { signal });
   form.addEventListener('submit', apply, { signal });
   btnReset.addEventListener(

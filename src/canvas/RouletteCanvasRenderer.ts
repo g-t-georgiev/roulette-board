@@ -1,5 +1,6 @@
 import {
   getHotAndColdPockets,
+  getPayoutRatio,
   getPocketColor,
   getWheelSequence,
   type Bet,
@@ -12,6 +13,7 @@ import {
 } from '../engine/rouletteEngine';
 import { type Wheel } from '../wheel/wheel';
 import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
+import { type LuckyNumber } from '../engine/luckyNumbers';
 import { formatProfit } from '../format';
 import { type Felt } from '../game/settings';
 import { buildStacks, type ChipStack } from './chipStacks';
@@ -43,16 +45,19 @@ import {
 
 export interface RendererSnapshot {
   variant: WheelVariant;
-  laPartage: boolean;
   roundState: RoundState;
   bets: readonly Bet[];
   players: readonly Player[];
   activePlayer: Player;
   selectedChipValue: number;
   winningPocket: PocketValue | null;
+  luckyNumbers: readonly LuckyNumber[];
+  hasLuckyNumbers: boolean;
   lastSettlement: RoundSettlementSummary | null;
   history: readonly RoundHistoryEntry[];
   announcement: string;
+  /** The spin and the goal of a challenge. Empty in free play. */
+  matchStatus: string;
 }
 
 export interface CanvasCallbacks {
@@ -449,6 +454,7 @@ export class RouletteCanvasRenderer {
     this.drawWheel(ctx, snap.variant);
     this.drawResultBadge(ctx, snap);
     this.drawBettingFelt(ctx, snap);
+    this.drawLuckyNumbers(ctx, snap);
     this.drawPlacedChips(ctx, snap);
     this.drawHoverOverlay(ctx, snap);
     this.drawDolly(ctx, snap);
@@ -696,6 +702,10 @@ export class RouletteCanvasRenderer {
     ctx.fillStyle = '#f8fafc';
     ctx.font = '700 18px "Chronica Pro", sans-serif';
     ctx.fillText(snap.announcement, textX, centerY + 10, textW);
+
+    ctx.textAlign = 'right';
+    ctx.font = '700 16px "Chronica Pro", sans-serif';
+    ctx.fillText(snap.matchStatus, textX + textW, centerY - 15);
   }
 
   private drawWheel(ctx: CanvasRenderingContext2D, variant: WheelVariant): void {
@@ -1067,6 +1077,25 @@ export class RouletteCanvasRenderer {
     }
   }
 
+  /** A gold frame and the payout on every lucky number of the round. */
+  private drawLuckyNumbers(ctx: CanvasRenderingContext2D, snap: RendererSnapshot): void {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 15px "Chronica Pro", ui-sans-serif, sans-serif';
+    for (const { pocket, multiplier } of snap.luckyNumbers) {
+      const { x, y, w, h } = getPocketCellRect(pocket, snap.variant);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x + 3, y + h - 24, w - 6, 21);
+      ctx.fillStyle = '#18181b';
+      ctx.fillText(`${multiplier}x`, x + w / 2, y + h - 13);
+    }
+    ctx.restore();
+  }
+
   private drawWinningCellGlow(
     ctx: CanvasRenderingContext2D,
     r: { x: number; y: number; w: number; h: number }
@@ -1117,7 +1146,10 @@ export class RouletteCanvasRenderer {
     ctx.restore();
 
     // Tooltip preview
-    const tipText = `${h.def.label} · Pays ${h.def.payoutRatio}:1`;
+    const ratio = getPayoutRatio(h.def.type, h.def.payoutRatio, {
+      luckyNumbers: snap.hasLuckyNumbers,
+    });
+    const tipText = `${h.def.label} · Pays ${ratio}:1`;
     ctx.font = '600 12px "Chronica Pro", ui-sans-serif, sans-serif';
     const textW = ctx.measureText(tipText).width;
     const boxW = textW + 24;
@@ -1148,7 +1180,10 @@ export class RouletteCanvasRenderer {
     }
     const landed = snap.bets.filter((bet) => (this.betAges.get(bet.id) ?? 0) >= PLACE_SECONDS);
     const stacks = buildStacks(landed, this.hotspots, snap.players);
-    for (const stack of stacks) this.drawStack(ctx, stack.x, stack.y, stack);
+    for (const stack of stacks) {
+      if (stack.imprisoned) this.drawImprisoned(ctx, stack);
+      else this.drawStack(ctx, stack.x, stack.y, stack);
+    }
     for (const bet of snap.bets) {
       const age = this.betAges.get(bet.id) ?? 0;
       if (age < PLACE_SECONDS) this.drawFlyingBet(ctx, snap, bet, age / PLACE_SECONDS, stacks);
@@ -1165,9 +1200,7 @@ export class RouletteCanvasRenderer {
   ): void {
     const [stack] = buildStacks([bet], this.hotspots, snap.players);
     if (!stack) return;
-    const below = stacks.find(
-      (s) => s.hotspotId === stack.hotspotId && s.playerId === stack.playerId
-    );
+    const below = stacks.find((s) => s.key === stack.key);
     const targetX = below?.x ?? stack.x;
     const targetY =
       (below?.y ?? stack.y) - Math.min(below?.chips.length ?? 0, MAX_VISIBLE_CHIPS) * STACK_STEP;
@@ -1189,6 +1222,7 @@ export class RouletteCanvasRenderer {
       return { x: x + (seat.x - x) * collect, y: y + (seat.y - y) * collect };
     };
 
+    for (const stack of plan.imprisoned) this.drawImprisoned(ctx, stack);
     for (const stack of plan.kept) {
       const point = towardsSeat(stack, stack.x, stack.y);
       this.drawStack(ctx, point.x, point.y, stack);
@@ -1254,6 +1288,17 @@ export class RouletteCanvasRenderer {
         label: isTop ? total : value,
       });
     });
+  }
+
+  /** A bet that waits for the next spin, at the edge of its box. */
+  private drawImprisoned(ctx: CanvasRenderingContext2D, stack: ChipStack): void {
+    this.drawStack(ctx, stack.x, stack.y, stack, 0.8);
+    ctx.save();
+    ctx.font = '700 11px "Chronica Pro", ui-sans-serif, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('Prison', stack.x, stack.y + CHIP_RADIUS + 9);
+    ctx.restore();
   }
 
   /** The croupier's rake: a long handle with a flat wooden head that pulls the chips in. */
