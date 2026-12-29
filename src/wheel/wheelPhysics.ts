@@ -19,11 +19,12 @@ export const WHEEL_SHAPE = {
   pocketInnerR: 0.45,
 } as const;
 
-const STEP = 1 / 240;
+/** Seconds per simulation step. */
+export const STEP = 1 / 240;
 const GRAVITY = 24.5;
 /** Pull towards the center on the sloped bowl. It decides how fast the ball must be to stay up. */
 const BOWL_PULL = 6.3;
-const TRACK_DRAG = 0.042;
+export const TRACK_DRAG = 0.042;
 const DEFLECTOR_REACH = 0.052;
 const FRET_HEIGHT = 0.03;
 /** Half of the ball as it touches the frets. */
@@ -65,7 +66,6 @@ export interface Flight {
 }
 
 export const FRAME_SIZE = 4;
-export const FRAME_STEP = STEP;
 
 export function slowHead(speed: number, dt: number): number {
   return speed * Math.exp(-0.055 * dt);
