@@ -12,6 +12,20 @@ import {
 } from '../engine/rouletteEngine';
 import { type Wheel } from '../wheel/wheel';
 import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
+import { buildStacks, type ChipStack } from './chipStacks';
+import {
+  COLLECT_SECONDS,
+  easeInOut,
+  getPaidChipPoint,
+  getRakeDistance,
+  getRakedPoint,
+  getSeatPoint,
+  planSettlement,
+  STROKE_SECONDS,
+  TRAY,
+  type RakeStroke,
+  type SettlementPlan,
+} from './settlement';
 import {
   buildCanvasHotspots,
   clientToTablePoint,
@@ -46,6 +60,8 @@ export interface CanvasCallbacks {
   onBallHit?: (hit: BallHit) => void;
   /** Called on every frame with the turns per second of the rolling ball, or 0. */
   onBallRoll?: (speed: number) => void;
+  /** The croupier moved this many chips. */
+  onChipsMoved?: (count: number) => void;
 }
 
 const ARROW_KEYS: Readonly<Record<string, Direction>> = {
@@ -60,8 +76,12 @@ const ARROW_KEYS: Readonly<Record<string, Direction>> = {
  * These are a third larger, so that their numbers stay readable on a phone.
  */
 const CHIP_RADIUS = 20;
-/** Distance between the chips of different players on the same spot. */
-const SHARED_SPOT_STEP = 13;
+/** Height of one chip in a stack, seen from the player. */
+const STACK_STEP = 4;
+const MAX_VISIBLE_CHIPS = 6;
+/** How long a new bet takes from the player to its spot. */
+const PLACE_SECONDS = 0.28;
+const RAKE_HALF_WIDTH = 78;
 
 /** How far the camera moves in on the wheel, and where the wheel is on the canvas then. */
 const CLOSE_UP = { zoom: 1.65, x: 400, y: 300 };
@@ -97,9 +117,11 @@ export class RouletteCanvasRenderer {
   /** Set while the player turns the wheel by hand. */
   private wheelGrab: { angle: number; time: number; speed: number } | null = null;
 
-  // Dolly & sweep progress (0..1)
+  // Dolly progress (0..1)
   private dollyDropProgress = 0;
-  private sweepProgress = 0;
+  private settlement: { plan: SettlementPlan; time: number } | null = null;
+  /** Seconds since each bet was placed. */
+  private readonly betAges = new Map<string, number>();
   private pulseClock = 0;
   /** 0 shows the whole table, 1 the wheel. */
   private closeUp = 0;
@@ -145,6 +167,15 @@ export class RouletteCanvasRenderer {
       this.rafId = null;
     }
     this.unbindEvents();
+  }
+
+  /** Starts to move the chips after a spin. Returns how many seconds that takes. */
+  public startSettlement(): number {
+    const { lastSettlement, players, variant } = this.getSnapshot();
+    this.ensureHotspots(variant);
+    const plan = planSettlement(lastSettlement?.results ?? [], this.hotspots, players);
+    this.settlement = { plan, time: 0 };
+    return plan.duration;
   }
 
   private buildFeltGrainPattern(): void {
@@ -339,8 +370,24 @@ export class RouletteCanvasRenderer {
     const cameraStep = isLanding && !this.reducedMotion.matches ? dt / 1.1 : -dt / 0.7;
     this.closeUp = Math.min(1, Math.max(0, this.closeUp + cameraStep));
     this.resultPop = this.isResultShown(snap) ? Math.min(1, this.resultPop + dt * 3) : 0;
-    this.sweepProgress =
-      snap.roundState === 'SWEEP_AND_PAYOUT' ? Math.min(1, this.sweepProgress + dt * 1.15) : 0;
+    this.updateChips(snap, dt);
+  }
+
+  private updateChips(snap: RendererSnapshot, dt: number): void {
+    const ids = new Set(snap.bets.map((bet) => bet.id));
+    for (const id of this.betAges.keys()) if (!ids.has(id)) this.betAges.delete(id);
+    for (const id of ids) this.betAges.set(id, (this.betAges.get(id) ?? 0) + dt);
+
+    if (!this.settlement) return;
+    if (snap.roundState !== 'SWEEP_AND_PAYOUT') {
+      this.settlement = null;
+      return;
+    }
+    const before = this.settlement.time;
+    this.settlement.time += dt;
+    for (const { time, chips } of this.settlement.plan.cues) {
+      if (time > before && time <= this.settlement.time) this.callbacks.onChipsMoved?.(chips);
+    }
   }
 
   private isResultShown(snap: RendererSnapshot): boolean {
@@ -392,6 +439,9 @@ export class RouletteCanvasRenderer {
     this.drawPlacedChips(ctx, snap);
     this.drawHoverOverlay(ctx, snap);
     this.drawDolly(ctx, snap);
+    for (const stroke of this.settlement?.plan.strokes ?? []) {
+      this.drawRake(ctx, stroke, this.settlement?.time ?? 0);
+    }
 
     ctx.restore();
   }
@@ -590,7 +640,7 @@ export class RouletteCanvasRenderer {
       const cx = chipFloatRect.x + rackSpacing * (idx + 0.5);
       const cy = chipFloatRect.y + chipFloatRect.h / 2;
       for (let stack = 0; stack < 3; stack++) {
-        this.drawCasinoChip(ctx, cx, cy + 3 - stack * 3, CHIP_RADIUS, val, '#d4af37', false);
+        this.drawCasinoChip(ctx, cx, cy + 3 - stack * 3, CHIP_RADIUS, val, '#d4af37');
       }
     });
 
@@ -1048,7 +1098,7 @@ export class RouletteCanvasRenderer {
       CHIP_RADIUS,
       snap.selectedChipValue,
       snap.activePlayer.color,
-      true
+      { isGhost: true }
     );
     ctx.restore();
 
@@ -1078,97 +1128,133 @@ export class RouletteCanvasRenderer {
   }
 
   private drawPlacedChips(ctx: CanvasRenderingContext2D, snap: RendererSnapshot): void {
-    if (snap.bets.length === 0) return;
-
-    // Group bets by hotspotId + playerId so each player's stake on a spot stacks cleanly
-    const groups = new Map<
-      string,
-      { hotspotId: string; playerId: string; totalStake: number; count: number; won: boolean }
-    >();
-
-    const settlementMap = new Map<string, boolean>();
-    if (snap.lastSettlement && snap.roundState === 'SWEEP_AND_PAYOUT') {
-      for (const r of snap.lastSettlement.results) {
-        settlementMap.set(r.bet.id, r.won || r.laPartageRefund);
-      }
+    if (snap.roundState === 'SWEEP_AND_PAYOUT' && this.settlement) {
+      this.drawSettlement(ctx, snap, this.settlement);
+      return;
     }
-
+    const landed = snap.bets.filter((bet) => (this.betAges.get(bet.id) ?? 0) >= PLACE_SECONDS);
+    const stacks = buildStacks(landed, this.hotspots, snap.players);
+    for (const stack of stacks) this.drawStack(ctx, stack.x, stack.y, stack);
     for (const bet of snap.bets) {
-      const hId = bet.hotspotId ?? `straight-${String(bet.coveredNumbers[0])}`;
-      const key = `${hId}::${bet.playerId}`;
-      const existing = groups.get(key);
-      const isWinner = settlementMap.get(bet.id) ?? false;
-      if (existing) {
-        existing.totalStake += bet.stake;
-        existing.count += 1;
-        existing.won = existing.won || isWinner;
-      } else {
-        groups.set(key, {
-          hotspotId: hId,
-          playerId: bet.playerId,
-          totalStake: bet.stake,
-          count: 1,
-          won: isWinner,
+      const age = this.betAges.get(bet.id) ?? 0;
+      if (age < PLACE_SECONDS) this.drawFlyingBet(ctx, snap, bet, age / PLACE_SECONDS, stacks);
+    }
+  }
+
+  /** A new bet slides from the seat of its player onto the table. */
+  private drawFlyingBet(
+    ctx: CanvasRenderingContext2D,
+    snap: RendererSnapshot,
+    bet: Bet,
+    progress: number,
+    stacks: readonly ChipStack[]
+  ): void {
+    const [stack] = buildStacks([bet], this.hotspots, snap.players);
+    if (!stack) return;
+    const below = stacks.find(
+      (s) => s.hotspotId === stack.hotspotId && s.playerId === stack.playerId
+    );
+    const targetX = below?.x ?? stack.x;
+    const targetY =
+      (below?.y ?? stack.y) - Math.min(below?.chips.length ?? 0, MAX_VISIBLE_CHIPS) * STACK_STEP;
+    const from = getSeatPoint(snap.players, bet.playerId);
+    const ease = 1 - (1 - progress) ** 3;
+    const x = from.x + (targetX - from.x) * ease;
+    const y = from.y + (targetY - from.y) * ease;
+    this.drawStack(ctx, x, y, stack, 1 + 0.25 * (1 - ease));
+  }
+
+  private drawSettlement(
+    ctx: CanvasRenderingContext2D,
+    snap: RendererSnapshot,
+    { plan, time }: { plan: SettlementPlan; time: number }
+  ): void {
+    const collect = easeInOut((time - plan.collectStart) / COLLECT_SECONDS);
+    const towardsSeat = (stack: ChipStack, x: number, y: number) => {
+      const seat = getSeatPoint(snap.players, stack.playerId);
+      return { x: x + (seat.x - x) * collect, y: y + (seat.y - y) * collect };
+    };
+
+    for (const stack of plan.kept) {
+      const point = towardsSeat(stack, stack.x, stack.y);
+      this.drawStack(ctx, point.x, point.y, stack);
+    }
+    for (const stroke of plan.strokes) {
+      for (const stack of stroke.stacks) {
+        const point = getRakedPoint(stroke, stack, time);
+        if (point) this.drawStack(ctx, point.x, point.y, stack);
+      }
+    }
+    for (const payout of plan.payouts) {
+      const { stack } = payout;
+      const chips = stack.chips.slice(-MAX_VISIBLE_CHIPS);
+      chips.forEach((value, idx) => {
+        const point = getPaidChipPoint(payout, idx, time);
+        if (!point) return;
+        const { x, y } = towardsSeat(stack, point.x, point.y - idx * STACK_STEP);
+        const isTop = idx === chips.length - 1;
+        this.drawCasinoChip(ctx, x, y, CHIP_RADIUS, value, stack.playerColor, {
+          label: isTop ? stack.total : value,
         });
-      }
+      });
+    }
+  }
+
+  /** The top chip shows the value of the whole stack, the colors below show the real chips. */
+  private drawStack(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    { chips, total, playerColor }: ChipStack,
+    scale = 1
+  ): void {
+    const visible = chips.slice(-MAX_VISIBLE_CHIPS);
+    visible.forEach((value, idx) => {
+      const isTop = idx === visible.length - 1;
+      this.drawCasinoChip(ctx, x, y - idx * STACK_STEP, CHIP_RADIUS * scale, value, playerColor, {
+        label: isTop ? total : value,
+      });
+    });
+  }
+
+  /** The croupier's rake: a long handle with a flat wooden head that pulls the chips in. */
+  private drawRake(ctx: CanvasRenderingContext2D, stroke: RakeStroke, time: number): void {
+    const distance = getRakeDistance(stroke, time);
+    if (distance === null) return;
+    const progress = (time - stroke.start) / STROKE_SECONDS;
+    const x = TRAY.x + Math.cos(stroke.angle) * (distance + CHIP_RADIUS);
+    const y = TRAY.y + Math.sin(stroke.angle) * (distance + CHIP_RADIUS);
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, progress / 0.1, (1 - progress) / 0.12);
+    ctx.translate(x, y);
+    // The croupier stands behind the tray and holds the other end
+    const handleAngle = Math.atan2(TRAY.y - 160 - y, TRAY.x - x);
+    ctx.lineCap = 'round';
+    for (const [color, width, offset] of [
+      ['rgba(0, 0, 0, 0.35)', 9, 7],
+      ['#5b3216', 8, 0],
+      ['#a8672f', 3, -1],
+    ] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(offset, offset);
+      ctx.lineTo(Math.cos(handleAngle) * 1200 + offset, Math.sin(handleAngle) * 1200 + offset);
+      ctx.stroke();
     }
 
-    // Chips of several players on one spot are spread out around its center
-    const playersOnSpot = new Map<string, number>();
-    for (const { hotspotId } of groups.values()) {
-      playersOnSpot.set(hotspotId, (playersOnSpot.get(hotspotId) ?? 0) + 1);
-    }
-    const hotspotPlayerIndex = new Map<string, number>();
-
-    for (const g of groups.values()) {
-      const hotspot = this.hotspots.find((h) => h.def.id === g.hotspotId);
-      if (!hotspot) continue;
-
-      const playerIdx = snap.players.findIndex((p) => p.id === g.playerId);
-      const player = snap.players[playerIdx];
-      const playerColor = player?.color ?? '#eab308';
-
-      const sameSpotIdx = hotspotPlayerIndex.get(g.hotspotId) ?? 0;
-      hotspotPlayerIndex.set(g.hotspotId, sameSpotIdx + 1);
-
-      const spread = sameSpotIdx - ((playersOnSpot.get(g.hotspotId) ?? 1) - 1) / 2;
-      let drawX = hotspot.x + spread * SHARED_SPOT_STEP;
-      let drawY = hotspot.y - spread * 4;
-
-      if (snap.roundState === 'SWEEP_AND_PAYOUT') {
-        const trayX = TABLE_METRICS.chipFloatRect.x + TABLE_METRICS.chipFloatRect.w / 2;
-        const trayY = TABLE_METRICS.chipFloatRect.y + TABLE_METRICS.chipFloatRect.h / 2;
-        if (!g.won) {
-          // Losing chips sweep toward the dealer tray
-          drawX = drawX + (trayX - drawX) * this.sweepProgress;
-          drawY = drawY + (trayY - drawY) * this.sweepProgress;
-          ctx.save();
-          ctx.globalAlpha = Math.max(0, 1 - this.sweepProgress);
-        } else {
-          // Draw payout stack sliding out from dealer tray to the winning spot
-          const payX = trayX + (drawX + 22 - trayX) * this.sweepProgress;
-          const payY = trayY + (drawY - 6 - trayY) * this.sweepProgress;
-          this.drawCasinoChip(ctx, payX, payY, CHIP_RADIUS, g.totalStake, playerColor, false);
-        }
-      }
-
-      const stackCount = Math.min(4, g.count);
-      for (let s = 0; s < stackCount; s++) {
-        this.drawCasinoChip(
-          ctx,
-          drawX,
-          drawY - s * 3,
-          CHIP_RADIUS,
-          g.totalStake,
-          playerColor,
-          false
-        );
-      }
-
-      if (snap.roundState === 'SWEEP_AND_PAYOUT' && !g.won) {
-        ctx.restore();
-      }
-    }
+    ctx.rotate(stroke.angle);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    this.roundRect(ctx, -2, -RAKE_HALF_WIDTH + 6, 16, RAKE_HALF_WIDTH * 2, 5);
+    ctx.fill();
+    ctx.fillStyle = '#6b3a19';
+    this.roundRect(ctx, -7, -RAKE_HALF_WIDTH, 15, RAKE_HALF_WIDTH * 2, 5);
+    ctx.fill();
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawDolly(ctx: CanvasRenderingContext2D, snap: RendererSnapshot): void {
@@ -1232,7 +1318,7 @@ export class RouletteCanvasRenderer {
     radius: number,
     value: number,
     playerRingColor: string,
-    isGhost: boolean
+    { isGhost = false, label: amount = value }: { isGhost?: boolean; label?: number } = {}
   ): void {
     const bodyColor =
       value >= 500
@@ -1290,7 +1376,7 @@ export class RouletteCanvasRenderer {
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = value >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value);
+    const label = amount >= 1000 ? `${Math.round(amount / 100) / 10}k` : String(amount);
     // As large as fits inside the inlay
     const fontSize = radius * (label.length <= 2 ? 0.95 : label.length === 3 ? 0.72 : 0.58);
     ctx.font = `800 ${fontSize}px "Chronica Pro", ui-sans-serif, sans-serif`;

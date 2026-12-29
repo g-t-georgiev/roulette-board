@@ -19,7 +19,8 @@ export interface RoundEvents {
   ballSettled: (winningPocket: PocketValue) => void;
   /** The player does not want to wait for the ball. */
   spinSkipped: () => void;
-  settled: (anyWinners: boolean) => void;
+  /** Bets are paid. Returns how many seconds the croupier needs to move the chips. */
+  settled: (anyWinners: boolean) => number;
 }
 
 /** Time to bet at the open table, counted from the first human bet. */
@@ -32,7 +33,6 @@ const DELAY = {
   noMoreBets: 550,
   dolly: 1300,
   payout: 1250,
-  cleanup: 1900,
 } as const;
 
 /** Runs turns, bots, the betting countdown, and the timed steps of a spin. */
@@ -158,12 +158,12 @@ export class RoundController {
       describeResults(this.engine.players, summary),
       anyWinners ? 'win' : 'neutral'
     );
-    this.events.settled(anyWinners);
+    const seconds = this.events.settled(anyWinners);
     this.events.changed();
     this.schedule(() => {
       this.engine.cleanupRound();
       this.openBetting();
-    }, DELAY.cleanup);
+    }, seconds * 1000);
   }
 
   // --- Sequential turns ---

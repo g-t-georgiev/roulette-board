@@ -8,7 +8,7 @@ import { BETTING_SECONDS } from '../game/roundController';
 
 const NOOP = () => {};
 /** Longer than any round, from the spin until the next bets. */
-const FULL_ROUND = 20_000;
+const FULL_ROUND = 25_000;
 
 function loadBodyFromIndexHtml(): string {
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -482,7 +482,8 @@ describe('Roulette App Integration (DOM + Canvas + Engine)', () => {
       expect(engine.roundState).not.toBe('DOLLY_PLACEMENT');
       clickButton('btn-skip');
       expect(engine.roundState).toBe('DOLLY_PLACEMENT');
-      vi.advanceTimersByTime(5_000);
+      // Longer than the longest payout, which depends on the random bets of the bot
+      vi.advanceTimersByTime(9_000);
       expect(engine.history).toHaveLength(round + 1);
       expect(engine.history[0].pocket).toBe(32);
       expect(engine.players[0].balance).toBe(1005 + round * 5);
