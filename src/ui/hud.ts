@@ -176,10 +176,11 @@ export function createHud(
 
   return {
     sync: () => {
-      const { variant, zeroRule, turnMode, tableMin, tableMax } = engine.config;
+      const { variant, zeroRule, luckyNumbers, turnMode, tableMin, tableMax } = engine.config;
       rulesSummary.textContent = [
         variant === 'european' ? 'European Single-Zero' : 'American Double-Zero',
         ...{ none: [], laPartage: ['La Partage'], enPrison: ['En Prison'] }[zeroRule],
+        ...(luckyNumbers ? ['Lucky Numbers'] : []),
         `Bets ${formatMoney(tableMin)} to ${formatMoney(tableMax)}`,
         turnMode === 'sequential' ? 'Sequential Turns' : 'Simultaneous Table',
       ].join(', ');

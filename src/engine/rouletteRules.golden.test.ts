@@ -229,6 +229,7 @@ describe('Golden Rules: Official European & American Roulette Invariants', () =>
     const euStandard: TableConfig = {
       variant: 'european',
       zeroRule: 'none',
+      luckyNumbers: false,
       tableMin: 1,
       tableMax: 1000,
       turnMode: 'sequential',

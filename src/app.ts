@@ -5,6 +5,7 @@ import { type CanvasHotspot } from './canvas/tableGeometry';
 import { getNeighbourBets, getSectionBets, WHEEL_SECTIONS } from './engine/announcedBets';
 import {
   CHIP_DENOMINATIONS,
+  getPayoutRatio,
   getWheelSequence,
   RouletteGameEngine,
   STARTING_BALANCE,
@@ -120,6 +121,8 @@ export function mountRouletteApp(options?: {
       activePlayer: engine.activePlayer,
       selectedChipValue,
       winningPocket: engine.winningPocket,
+      luckyNumbers: engine.luckyNumbers,
+      hasLuckyNumbers: engine.config.luckyNumbers,
       lastSettlement: engine.lastSettlement,
       history: engine.history,
       announcement,
@@ -127,7 +130,10 @@ export function mountRouletteApp(options?: {
     {
       onHotspotClick: placeBet,
       onHotspotRightClick: undo,
-      onHotspotFocus: ({ def }) => hud.setFeedback(`${def.label}, pays ${def.payoutRatio} to 1`),
+      onHotspotFocus: ({ def }) => {
+        const ratio = getPayoutRatio(def.type, def.payoutRatio, engine.config);
+        hud.setFeedback(`${def.label}, pays ${ratio} to 1`);
+      },
       onBallHit: (hit) => soundEngine.playBallHit(hit),
       onBallRoll: (speed) => soundEngine.setRollingSpeed(speed),
       onChipsMoved: (count) => soundEngine.playChipClatter(count),

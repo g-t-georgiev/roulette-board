@@ -1,3 +1,5 @@
+import { drawLuckyNumbers, PLAIN_STRAIGHT_PAYOUT, type LuckyNumber } from './luckyNumbers';
+
 /**
  * Pure, framework-agnostic Roulette Rules & State Engine.
  * Zero DOM or UI dependencies.
@@ -102,6 +104,8 @@ export type ZeroRule = 'none' | 'laPartage' | 'enPrison';
 export interface TableConfig {
   variant: WheelVariant;
   zeroRule: ZeroRule;
+  /** Some numbers pay more in each round, and all others pay less. */
+  luckyNumbers: boolean;
   tableMin: number;
   tableMax: number;
   turnMode: TurnMode;
@@ -736,15 +740,27 @@ export function generateAllBetHotspots(variant: WheelVariant): BetHotspotDefinit
 /**
  * Pure data-driven bet settlement: evaluates bet strictly via bet.coveredNumbers.includes(winningPocket).
  */
+/** The payout of a bet spot at this table, without the lucky numbers of the round. */
+export function getPayoutRatio(
+  type: BetType,
+  normalRatio: number,
+  { luckyNumbers }: Pick<TableConfig, 'luckyNumbers'>
+): number {
+  return luckyNumbers && type === 'straight' ? PLAIN_STRAIGHT_PAYOUT : normalRatio;
+}
+
 export function settleBet(
   bet: Bet,
   winningPocket: PocketValue,
-  config: TableConfig
+  config: TableConfig,
+  luckyNumbers: readonly LuckyNumber[] = []
 ): BetSettlementResult {
   const won = bet.coveredNumbers.includes(winningPocket);
   if (won) {
     // A bet that comes out of prison only gets its stake back
-    const payoutReturn = bet.imprisoned ? bet.stake : bet.stake + bet.stake * bet.payoutRatio;
+    const lucky = bet.type === 'straight' && luckyNumbers.find((n) => n.pocket === winningPocket);
+    const ratio = lucky ? lucky.multiplier : bet.payoutRatio;
+    const payoutReturn = bet.imprisoned ? bet.stake : bet.stake + bet.stake * ratio;
     return {
       bet,
       won: true,
@@ -862,6 +878,8 @@ export class RouletteGameEngine {
   public roundNumber = 1;
   public bets: Bet[] = [];
   public winningPocket: PocketValue | null = null;
+  /** The lucky numbers of this round. Drawn when betting is closed. */
+  public luckyNumbers: readonly LuckyNumber[] = [];
   public lastSettlement: RoundSettlementSummary | null = null;
   public history: RoundHistoryEntry[] = [];
 
@@ -877,6 +895,7 @@ export class RouletteGameEngine {
     this.config = {
       variant: options?.config?.variant ?? 'european',
       zeroRule: options?.config?.zeroRule ?? 'none',
+      luckyNumbers: options?.config?.luckyNumbers ?? false,
       tableMin: options?.config?.tableMin ?? 1,
       tableMax: options?.config?.tableMax ?? 1000,
       turnMode: options?.config?.turnMode ?? 'sequential',
@@ -1069,7 +1088,7 @@ export class RouletteGameEngine {
         playerId: player.id,
         type: input.type,
         coveredNumbers: [...input.coveredNumbers],
-        payoutRatio: validation.payoutRatio,
+        payoutRatio: getPayoutRatio(input.type, validation.payoutRatio, this.config),
         stake: input.stake,
         label: input.label ?? `${input.type.toUpperCase()} (${input.coveredNumbers.join(', ')})`,
         hotspotId: input.hotspotId,
@@ -1188,6 +1207,7 @@ export class RouletteGameEngine {
     const sequence = getWheelSequence(this.config.variant);
     const index = this.rng(sequence.length);
     this.winningPocket = sequence[index];
+    if (this.config.luckyNumbers) this.luckyNumbers = drawLuckyNumbers(sequence, this.rng);
     return this.winningPocket;
   }
 
@@ -1215,7 +1235,9 @@ export class RouletteGameEngine {
 
     const winningPocket = this.winningPocket;
     const winningColor = getPocketColor(winningPocket);
-    const results = this.bets.map((bet) => settleBet(bet, winningPocket, this.config));
+    const results = this.bets.map((bet) =>
+      settleBet(bet, winningPocket, this.config, this.luckyNumbers)
+    );
 
     const playerTotals: Record<string, { wagered: number; returned: number; net: number }> = {};
     for (const p of this.players) {
@@ -1284,6 +1306,7 @@ export class RouletteGameEngine {
       .filter((res) => res.imprisoned)
       .map(({ bet }) => Object.assign(bet, { imprisoned: true, group: undefined }));
     this.winningPocket = null;
+    this.luckyNumbers = [];
     this.resetTurns();
     this.roundNumber += 1;
     this.roundState = 'BETTING_OPEN';

@@ -1,5 +1,6 @@
 import {
   getHotAndColdPockets,
+  getPayoutRatio,
   getPocketColor,
   getWheelSequence,
   type Bet,
@@ -12,6 +13,7 @@ import {
 } from '../engine/rouletteEngine';
 import { type Wheel } from '../wheel/wheel';
 import { WHEEL_SHAPE, type BallHit } from '../wheel/wheelPhysics';
+import { type LuckyNumber } from '../engine/luckyNumbers';
 import { formatProfit } from '../format';
 import { type Felt } from '../game/settings';
 import { buildStacks, type ChipStack } from './chipStacks';
@@ -49,6 +51,8 @@ export interface RendererSnapshot {
   activePlayer: Player;
   selectedChipValue: number;
   winningPocket: PocketValue | null;
+  luckyNumbers: readonly LuckyNumber[];
+  hasLuckyNumbers: boolean;
   lastSettlement: RoundSettlementSummary | null;
   history: readonly RoundHistoryEntry[];
   announcement: string;
@@ -448,6 +452,7 @@ export class RouletteCanvasRenderer {
     this.drawWheel(ctx, snap.variant);
     this.drawResultBadge(ctx, snap);
     this.drawBettingFelt(ctx, snap);
+    this.drawLuckyNumbers(ctx, snap);
     this.drawPlacedChips(ctx, snap);
     this.drawHoverOverlay(ctx, snap);
     this.drawDolly(ctx, snap);
@@ -1066,6 +1071,25 @@ export class RouletteCanvasRenderer {
     }
   }
 
+  /** A gold frame and the payout on every lucky number of the round. */
+  private drawLuckyNumbers(ctx: CanvasRenderingContext2D, snap: RendererSnapshot): void {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 15px "Chronica Pro", ui-sans-serif, sans-serif';
+    for (const { pocket, multiplier } of snap.luckyNumbers) {
+      const { x, y, w, h } = getPocketCellRect(pocket, snap.variant);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x + 3, y + h - 24, w - 6, 21);
+      ctx.fillStyle = '#18181b';
+      ctx.fillText(`${multiplier}x`, x + w / 2, y + h - 13);
+    }
+    ctx.restore();
+  }
+
   private drawWinningCellGlow(
     ctx: CanvasRenderingContext2D,
     r: { x: number; y: number; w: number; h: number }
@@ -1116,7 +1140,10 @@ export class RouletteCanvasRenderer {
     ctx.restore();
 
     // Tooltip preview
-    const tipText = `${h.def.label} · Pays ${h.def.payoutRatio}:1`;
+    const ratio = getPayoutRatio(h.def.type, h.def.payoutRatio, {
+      luckyNumbers: snap.hasLuckyNumbers,
+    });
+    const tipText = `${h.def.label} · Pays ${ratio}:1`;
     ctx.font = '600 12px "Chronica Pro", ui-sans-serif, sans-serif';
     const textW = ctx.measureText(tipText).width;
     const boxW = textW + 24;

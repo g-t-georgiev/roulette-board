@@ -118,6 +118,12 @@ The table uses one of these when the ball lands on `0`:
 - **La Partage:** Half of the stake comes back.
 - **En Prison:** The whole stake stays for the next spin and cannot be changed. If the bet wins then, the player gets only the stake back. On another `0` it stays in prison. Otherwise it loses.
 
+### Lucky Numbers (Optional)
+
+- When betting closes, `1–4` random numbers become lucky, each with a multiplier from `50` to `500`. The winning pocket does not depend on them.
+- A straight-up bet on a lucky number that wins pays its multiplier to 1. Every other straight-up win pays `29:1` instead of `35:1`. All other bets pay as usual.
+- The weights of the multipliers in `src/engine/luckyNumbers.ts` keep the house edge of the European table at `2.70%`. Change them only together with the test that checks this.
+
 ## 5. Additional Notes
 
 - Notice that in the standard horizontal casino table layout above, rows and columns visually transpose compared to a vertical list (1, 2, 3 runs bottom-to-top vertically, while 1, 4, 7... runs left-to-right horizontally). Be careful not to draw the grid sideways or misaligning the 1st 12 / 2nd 12 / 3rd 12 boxes underneath!

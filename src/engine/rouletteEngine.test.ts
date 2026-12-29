@@ -209,6 +209,7 @@ describe('Payout Ratios & 0 / 00 Outside Bet Losses (SKILL.md §4 & §5)', () =>
   const euConfig: TableConfig = {
     variant: 'european',
     zeroRule: 'none',
+    luckyNumbers: false,
     tableMin: 1,
     tableMax: 1000,
     turnMode: 'sequential',
@@ -217,6 +218,7 @@ describe('Payout Ratios & 0 / 00 Outside Bet Losses (SKILL.md §4 & §5)', () =>
   const euLaPartageConfig: TableConfig = {
     ...euConfig,
     zeroRule: 'laPartage',
+    luckyNumbers: false,
   };
 
   const usConfig: TableConfig = {

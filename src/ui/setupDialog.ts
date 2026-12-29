@@ -12,7 +12,7 @@ export const PLAYER_COLORS = ['#EAB308', '#38BDF8', '#F472B6', '#A78BFA'] as con
 const ZERO_RULES: readonly ZeroRule[] = ['none', 'laPartage', 'enPrison'];
 
 export interface SetupResult {
-  config: Pick<TableConfig, 'variant' | 'turnMode' | 'zeroRule'>;
+  config: Pick<TableConfig, 'variant' | 'turnMode' | 'zeroRule' | 'luckyNumbers'>;
   players: PlayerSetup[];
 }
 
@@ -63,6 +63,7 @@ export function createSetupDialog(
   const variantSelect = getElement('cfg-variant', HTMLSelectElement);
   const turnModeSelect = getElement('cfg-turn-mode', HTMLSelectElement);
   const zeroRuleSelect = getElement('cfg-zero-rule', HTMLSelectElement);
+  const luckyNumbersInput = getElement('cfg-lucky-numbers', HTMLInputElement);
   const seatCountControl = getElement('seat-count-control', HTMLElement);
   const playerList = getElement('player-config-list', HTMLElement);
   const seatCountButtons = Array.from(
@@ -84,6 +85,7 @@ export function createSetupDialog(
     variantSelect.value = engine.config.variant;
     turnModeSelect.value = engine.config.turnMode;
     zeroRuleSelect.value = engine.config.zeroRule;
+    luckyNumbersInput.checked = engine.config.luckyNumbers;
     seatCount = engine.players.length;
     drafts = PLAYER_COLORS.map((color, idx) => {
       const player = engine.players.at(idx);
@@ -132,6 +134,7 @@ export function createSetupDialog(
       config: {
         variant,
         turnMode: turnModeSelect.value === 'simultaneous' ? 'simultaneous' : 'sequential',
+        luckyNumbers: luckyNumbersInput.checked,
         zeroRule:
           ZERO_RULES.find((rule) => variant === 'european' && rule === zeroRuleSelect.value) ??
           'none',
