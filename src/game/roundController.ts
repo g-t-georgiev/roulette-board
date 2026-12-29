@@ -28,7 +28,7 @@ const DELAY = {
   botConfirms: 650,
   openTableBot: 450,
   noMoreBets: 550,
-  dolly: 500,
+  dolly: 1300,
   payout: 1250,
   cleanup: 1900,
 } as const;
@@ -126,14 +126,18 @@ export class RoundController {
   }
 
   private lockBets(): void {
-    const flight = this.events.ballPlanned(this.engine.lockBetsAndDrawPocket());
+    const winningPocket = this.engine.lockBetsAndDrawPocket();
+    const flight = this.events.ballPlanned(winningPocket);
     this.events.announce('No more bets');
     this.events.changed();
     this.schedule(() => {
       this.engine.beginBallDrop();
       this.events.changed();
     }, flight.drop * 1000);
-    this.schedule(() => this.placeDolly(), flight.settle * 1000 + DELAY.dolly);
+    this.schedule(() => {
+      this.events.announce(describePocket(winningPocket));
+      this.schedule(() => this.placeDolly(), DELAY.dolly);
+    }, flight.settle * 1000);
   }
 
   private placeDolly(): void {

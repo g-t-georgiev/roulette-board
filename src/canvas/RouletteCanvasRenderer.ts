@@ -61,6 +61,11 @@ const CHIP_RADIUS = 20;
 /** Distance between the chips of different players on the same spot. */
 const SHARED_SPOT_STEP = 13;
 
+/** How far the camera moves in on the wheel, and where the wheel is on the canvas then. */
+const CLOSE_UP = { zoom: 1.65, x: 400, y: 300 };
+/** Seconds before the ball drops at which the camera starts to move in. */
+const CLOSE_UP_LEAD = 1.2;
+
 /** Spins needed before the hot and cold numbers mean anything. */
 const MIN_SPINS_FOR_STATS = 10;
 
@@ -94,6 +99,11 @@ export class RouletteCanvasRenderer {
   private dollyDropProgress = 0;
   private sweepProgress = 0;
   private pulseClock = 0;
+  /** 0 shows the whole table, 1 the wheel. */
+  private closeUp = 0;
+  /** 0 to 1 while the winning number pops up on the wheel. */
+  private resultPop = 0;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -320,8 +330,18 @@ export class RouletteCanvasRenderer {
     this.dollyDropProgress = hasResult
       ? Math.min(1, this.dollyDropProgress + dt * 3.5)
       : Math.max(0, this.dollyDropProgress - dt * 4);
+    const isLanding =
+      snap.roundState === 'BALL_DROP_AND_SETTLE' ||
+      (this.wheel.timeToDrop ?? Infinity) < CLOSE_UP_LEAD;
+    const cameraStep = isLanding && !this.reducedMotion.matches ? dt / 1.1 : -dt / 0.7;
+    this.closeUp = Math.min(1, Math.max(0, this.closeUp + cameraStep));
+    this.resultPop = this.isResultShown(snap) ? Math.min(1, this.resultPop + dt * 3) : 0;
     this.sweepProgress =
       snap.roundState === 'SWEEP_AND_PAYOUT' ? Math.min(1, this.sweepProgress + dt * 1.15) : 0;
+  }
+
+  private isResultShown(snap: RendererSnapshot): boolean {
+    return this.wheel.ballState === 'resting' && snap.winningPocket !== null;
   }
 
   /** Where the ball is on the canvas. A ball in the air looks closer, so it moves up a little. */
@@ -359,15 +379,57 @@ export class RouletteCanvasRenderer {
 
     const snap = this.getSnapshot();
 
+    this.applyCamera(ctx);
     this.drawTableSurface(ctx);
     this.drawHistoryMarquee(ctx, snap.history, snap.variant);
     this.drawCroupierStation(ctx, snap);
     this.drawWheel(ctx, snap.variant);
+    this.drawResultBadge(ctx, snap);
     this.drawBettingFelt(ctx, snap);
     this.drawPlacedChips(ctx, snap);
     this.drawHoverOverlay(ctx, snap);
     this.drawDolly(ctx, snap);
 
+    ctx.restore();
+  }
+
+  private applyCamera(ctx: CanvasRenderingContext2D): void {
+    if (this.closeUp === 0) return;
+    const { wheelCenter } = TABLE_METRICS;
+    const ease = this.closeUp * this.closeUp * (3 - 2 * this.closeUp);
+    const zoom = 1 + (CLOSE_UP.zoom - 1) * ease;
+    ctx.translate(
+      wheelCenter.x + (CLOSE_UP.x - wheelCenter.x) * ease,
+      wheelCenter.y + (CLOSE_UP.y - wheelCenter.y) * ease
+    );
+    ctx.scale(zoom, zoom);
+    ctx.translate(-wheelCenter.x, -wheelCenter.y);
+  }
+
+  /** Shows the winning number in the middle of the wheel. */
+  private drawResultBadge(ctx: CanvasRenderingContext2D, snap: RendererSnapshot): void {
+    if (snap.winningPocket === null || !this.isResultShown(snap)) return;
+    const { wheelCenter, wheelOuterR } = TABLE_METRICS;
+    const color = getPocketColor(snap.winningPocket);
+    // Grows a little too far, then settles
+    const pop = this.resultPop;
+    const size = 1 + 2.7 * (pop - 1) ** 3 + 1.7 * (pop - 1) ** 2;
+
+    ctx.save();
+    ctx.translate(wheelCenter.x, wheelCenter.y);
+    ctx.scale(size, size);
+    ctx.beginPath();
+    ctx.arc(0, 0, wheelOuterR * 0.36, 0, Math.PI * 2);
+    ctx.fillStyle = color === 'red' ? '#c81e1e' : color === 'black' ? '#171717' : '#059669';
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 62px "Chronica Pro", ui-sans-serif, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(snap.winningPocket), 0, 3);
     ctx.restore();
   }
 
