@@ -56,6 +56,8 @@ export interface RendererSnapshot {
   lastSettlement: RoundSettlementSummary | null;
   history: readonly RoundHistoryEntry[];
   announcement: string;
+  /** The spin and the goal of a challenge. Empty in free play. */
+  matchStatus: string;
 }
 
 export interface CanvasCallbacks {
@@ -700,6 +702,10 @@ export class RouletteCanvasRenderer {
     ctx.fillStyle = '#f8fafc';
     ctx.font = '700 18px "Chronica Pro", sans-serif';
     ctx.fillText(snap.announcement, textX, centerY + 10, textW);
+
+    ctx.textAlign = 'right';
+    ctx.font = '700 16px "Chronica Pro", sans-serif';
+    ctx.fillText(snap.matchStatus, textX + textW, centerY - 15);
   }
 
   private drawWheel(ctx: CanvasRenderingContext2D, variant: WheelVariant): void {
