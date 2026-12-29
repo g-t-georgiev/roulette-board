@@ -15,18 +15,24 @@ import { formatMoney } from './format';
 import { createMatch, loadMatch, storeMatch } from './game/match';
 import { RoundController } from './game/roundController';
 import { describePocket } from './game/roundText';
+import { PLAYER_COLORS } from './game/seats';
 import { loadTable, saveTable, type SavedTable } from './game/savedTable';
 import { loadSettings, storeSettings } from './game/settings';
 import { Statistics } from './game/statistics';
+import { OnlineGame } from './online/onlineGame';
+import { parseTableCode, type PlayMessage } from './online/protocol';
+import { getServerUrl } from './online/serverUrl';
 import { getElement } from './ui/dom';
 import { createGuideDialog } from './ui/guideDialog';
-import { createHud } from './ui/hud';
+import { createHud, type HudActions } from './ui/hud';
 import { createLandscapeGuard } from './ui/landscape';
 import { createMatchDialog } from './ui/matchDialog';
+import { createOnlineDialog } from './ui/onlineDialog';
 import { createRacetrack } from './ui/racetrack';
+import { createReactionMenu } from './ui/reactionMenu';
 import { createSavedBetsDialog } from './ui/savedBetsDialog';
 import { createSettingsDialog } from './ui/settingsDialog';
-import { createSetupDialog, PLAYER_COLORS } from './ui/setupDialog';
+import { createSetupDialog } from './ui/setupDialog';
 import { createStatisticsDialog } from './ui/statisticsDialog';
 import { Wheel } from './wheel/wheel';
 
@@ -89,19 +95,32 @@ export function mountRouletteApp(options?: {
 
   const savedBets = createSavedBetsDialog(engine, placeTogether);
 
-  const hud = createHud(engine, selectedChipValue, {
+  let online: OnlineGame | null = null;
+
+  const hudActions: HudActions = {
     undo,
     clear: () => {
       if (!engine.canHumanBet) return;
       const refunded = engine.clearPlayerBets();
       if (refunded === 0) return;
+      share({ type: 'clear' });
       soundEngine.playChipClear();
       hud.setFeedback(`Cleared ${formatMoney(refunded)} in bets`);
       hud.sync();
     },
-    double: () => repeatBets(() => engine.doublePlayerBets(), 'Doubled all bets'),
-    rebet: () => repeatBets(() => engine.rebetPlayer(), 'Repeated the last bets'),
-    confirm: () => round.confirmTurn(),
+    double: () =>
+      repeatBets(() => engine.doublePlayerBets(), 'Doubled all bets', { type: 'double' }),
+    rebet: () =>
+      repeatBets(() => engine.rebetPlayer(), 'Repeated the last bets', { type: 'rebet' }),
+    confirm: () => {
+      if (!online?.isOnline) {
+        round.confirmTurn();
+        return;
+      }
+      online.send({ type: 'ready' });
+      engine.activePlayer.confirmed = true;
+      hud.sync();
+    },
     spin: () => round.spin(),
     skipSpin: () => round.skipSpin(),
     selectChip: (value) => {
@@ -112,7 +131,8 @@ export function mountRouletteApp(options?: {
       hud.setFeedback(`Betting for ${engine.activePlayer.name}`);
       hud.sync();
     },
-  });
+  };
+  const hud = createHud(engine, selectedChipValue, hudActions, () => online);
 
   const wheel = new Wheel();
   const renderer = new RouletteCanvasRenderer(
@@ -131,7 +151,7 @@ export function mountRouletteApp(options?: {
       lastSettlement: engine.lastSettlement,
       history: engine.history,
       announcement,
-      matchStatus: match?.describe() ?? '',
+      matchStatus: online?.isOnline ? `Table ${online.code}` : (match?.describe() ?? ''),
     }),
     {
       onHotspotClick: placeBet,
@@ -180,20 +200,29 @@ export function mountRouletteApp(options?: {
       soundEngine.stopRolling();
     },
     settled: (anyWinners) => {
-      if (anyWinners) {
+      const isOnline = online?.isOnline === true;
+      const ownNet = engine.lastSettlement?.playerTotals[engine.activePlayer.id]?.net ?? 0;
+      if (isOnline ? ownNet > 0 : anyWinners) {
         soundEngine.playWinChime();
         soundEngine.vibrate(60);
       }
-      saveTable(engine);
-      match?.countSpin();
-      if (engine.lastSettlement) statistics.add(engine.lastSettlement);
+      // The saved table, the challenge, and the statistics belong to the local table
+      if (!isOnline) {
+        saveTable(engine);
+        match?.countSpin();
+        if (engine.lastSettlement) statistics.add(engine.lastSettlement);
+      }
       const { collectStart, duration } = renderer.startSettlement();
       // The balance rises while the players take their chips
       hud.countWinnings(collectStart, COLLECT_SECONDS);
       return duration;
     },
     roundFinished: showMatchResult,
+    onlineSpinShown: () => online?.send({ type: 'done' }),
   });
+
+  const serverUrl = getServerUrl();
+  getElement('btn-play-online', HTMLButtonElement).hidden = serverUrl === '';
 
   const destroySetup = createSetupDialog(engine, () => match?.rules.id ?? '', {
     opened: () => {
@@ -215,6 +244,7 @@ export function mountRouletteApp(options?: {
       round.openBetting();
       syncPause();
     },
+    onlinePicked: () => onlineDialog.open(),
   });
 
   const pauseWhileOpen = {
@@ -237,11 +267,55 @@ export function mountRouletteApp(options?: {
     },
   });
 
+  const onlineGame = new OnlineGame(engine, round, serverUrl, {
+    joined: (code) => {
+      wheel.hideBall();
+      hud.setFeedback(`You are at table ${code}`);
+      onlineDialog.showJoined();
+    },
+    left: (reason) => {
+      wheel.hideBall();
+      hud.setFeedback('You are back at your own table.');
+      round.openBetting();
+      if (reason) onlineDialog.showProblem(reason);
+    },
+    failed: (reason) => onlineDialog.showProblem(reason),
+    announce: (text) => {
+      announcement = text;
+    },
+    feedback: (text, tone) => hud.setFeedback(text, tone),
+    spinCut: () => {
+      wheel.finish();
+      soundEngine.stopRolling();
+    },
+    changed: () => {
+      hud.sync();
+      racetrack.sync();
+      savedBets.sync();
+    },
+  });
+  online = onlineGame;
+
+  const onlineDialog = createOnlineDialog(() => onlineGame.code, {
+    ...pauseWhileOpen,
+    create: (name) => {
+      const { variant, zeroRule, luckyNumbers, tableMin, tableMax } = engine.config;
+      const rules = { variant, zeroRule, luckyNumbers, tableMin, tableMax };
+      onlineGame.enter({ type: 'create', name, rules });
+    },
+    join: (name, code) => onlineGame.enter({ type: 'join', name }, code),
+    cancelled: () => onlineGame.cancel(),
+    leave: () => onlineGame.leave(),
+  });
+  const destroyReactions = createReactionMenu((reaction) =>
+    onlineGame.send({ type: 'react', reaction })
+  );
+
   const guide = createGuideDialog(engine, pauseWhileOpen);
 
   const destroyStatistics = createStatisticsDialog(engine, statistics, pauseWhileOpen);
 
-  const destroySettings = createSettingsDialog(engine, settings, {
+  const destroySettings = createSettingsDialog(engine, settings, () => onlineGame.isOnline, {
     ...pauseWhileOpen,
     changed: () => {
       applySettings();
@@ -289,6 +363,11 @@ export function mountRouletteApp(options?: {
       hud.setFeedback(res.error ?? 'Could not place bet', 'error');
       return;
     }
+    share({
+      type: 'place',
+      bets: [{ spot: def.id, stake: selectedChipValue }],
+      asOne: false,
+    });
     soundEngine.playChipPlace();
     hud.setFeedback(`${formatMoney(selectedChipValue)} on ${def.label}`);
     round.humanBetPlaced();
@@ -297,13 +376,18 @@ export function mountRouletteApp(options?: {
 
   function placeTogether(bets: BetInput[], label: string): boolean {
     const total = bets.reduce((sum, bet) => sum + bet.stake, 0);
-    return repeatBets(() => engine.placeAnnouncedBet(bets), `${formatMoney(total)} on ${label}`);
+    return repeatBets(() => engine.placeAnnouncedBet(bets), `${formatMoney(total)} on ${label}`, {
+      type: 'place',
+      bets: bets.map(({ hotspotId, stake }) => ({ spot: hotspotId ?? '', stake })),
+      asOne: true,
+    });
   }
 
   function undo(): void {
     if (!engine.canHumanBet) return;
     const removed = engine.undoLastBets();
     if (removed.length === 0) return;
+    share({ type: 'undo' });
     soundEngine.playChipClear();
     const total = formatMoney(removed.reduce((sum, bet) => sum + bet.stake, 0));
     hud.setFeedback(
@@ -314,13 +398,25 @@ export function mountRouletteApp(options?: {
     hud.sync();
   }
 
-  function repeatBets(action: () => { ok: boolean; error?: string }, message: string): boolean {
+  /** Tells the online table about a change of the bets. Does nothing at the local table. */
+  function share(message: PlayMessage): void {
+    if (!online?.isOnline) return;
+    engine.activePlayer.confirmed = false;
+    online.send(message);
+  }
+
+  function repeatBets(
+    action: () => { ok: boolean; error?: string },
+    message: string,
+    shared: PlayMessage
+  ): boolean {
     if (!engine.canHumanBet) return false;
     const res = action();
     if (!res.ok) {
       hud.setFeedback(res.error ?? 'Could not place bets', 'error');
       return false;
     }
+    share(shared);
     soundEngine.playChipPlace();
     hud.setFeedback(message);
     round.humanBetPlaced();
@@ -350,6 +446,11 @@ export function mountRouletteApp(options?: {
   round.openBetting();
   guide.openOnFirstVisit();
   showMatchResult();
+  if (serverUrl !== '') {
+    const invite = parseTableCode(new URLSearchParams(window.location.search).get('table') ?? '');
+    if (onlineGame.resume()) onlineDialog.showConnecting();
+    else if (invite) onlineDialog.open(invite);
+  }
 
   return {
     engine,
@@ -361,6 +462,9 @@ export function mountRouletteApp(options?: {
       destroyStatistics();
       guide.destroy();
       matchDialog.destroy();
+      onlineGame.destroy();
+      onlineDialog.destroy();
+      destroyReactions();
       landscape.destroy();
       hud.destroy();
       racetrack.destroy();

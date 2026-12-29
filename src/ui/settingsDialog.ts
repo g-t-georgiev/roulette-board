@@ -15,6 +15,8 @@ export interface SettingsDialogEvents {
 export function createSettingsDialog(
   engine: RouletteGameEngine,
   settings: Settings,
+  /** An online table keeps the limits that it was opened with. */
+  hasFixedLimits: () => boolean,
   events: SettingsDialogEvents
 ): () => void {
   const dialog = getElement('settings-dialog', HTMLDialogElement);
@@ -45,7 +47,8 @@ export function createSettingsDialog(
     reduceMotion.checked = settings.reduceMotion;
     limits.value = String(engine.config.tableMin);
     // The limits of a round stay as they were when the bets were placed
-    limits.disabled = engine.roundState !== 'BETTING_OPEN' || engine.bets.length > 0;
+    limits.disabled =
+      hasFixedLimits() || engine.roundState !== 'BETTING_OPEN' || engine.bets.length > 0;
     dialog.showModal();
     events.opened();
   }

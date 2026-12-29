@@ -31,3 +31,6 @@ yarn-error.log
 !.vscode/launch.json
 !.vscode/extensions.json
 .history/*
+
+# Local table server
+.wrangler/
