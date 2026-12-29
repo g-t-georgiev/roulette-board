@@ -153,11 +153,11 @@ describe('Betting Table 3x12 Grid Topology & Adjacencies (SKILL.md §3)', () => 
 
     expect(areGridNumbersAdjacent(0, '00', 'american')).toBe(true);
     expect(areGridNumbersAdjacent(0, 2, 'american')).toBe(true);
-    expect(areGridNumbersAdjacent(0, 3, 'american')).toBe(true);
-    expect(areGridNumbersAdjacent(0, 1, 'american')).toBe(false);
-    expect(areGridNumbersAdjacent('00', 1, 'american')).toBe(true);
+    expect(areGridNumbersAdjacent(0, 3, 'american')).toBe(false);
+    expect(areGridNumbersAdjacent(0, 1, 'american')).toBe(true);
+    expect(areGridNumbersAdjacent('00', 1, 'american')).toBe(false);
     expect(areGridNumbersAdjacent('00', 2, 'american')).toBe(true);
-    expect(areGridNumbersAdjacent('00', 3, 'american')).toBe(false);
+    expect(areGridNumbersAdjacent('00', 3, 'american')).toBe(true);
   });
 
   it('validates all inside bet types (Street, Corner, Trio, Basket, Six Line)', () => {
@@ -173,7 +173,13 @@ describe('Betting Table 3x12 Grid Topology & Adjacencies (SKILL.md §3)', () => 
     expect(validateBetDefinition('trio', [0, 1, 2], 'european').valid).toBe(true);
     expect(validateBetDefinition('trio', [0, 2, 3], 'european').valid).toBe(true);
     expect(validateBetDefinition('trio', [0, 1, 3], 'european').valid).toBe(false);
-    expect(validateBetDefinition('trio', [0, 1, 2], 'american').valid).toBe(false);
+    expect(validateBetDefinition('trio', [0, 1, 2], 'american').valid).toBe(true);
+    expect(validateBetDefinition('trio', [0, '00', 2], 'american').valid).toBe(true);
+    expect(validateBetDefinition('trio', ['00', 2, 3], 'american').valid).toBe(true);
+    expect(validateBetDefinition('trio', [0, 2, 3], 'american').valid).toBe(false);
+
+    expect(validateBetDefinition('first_four', [0, 1, 2, 3], 'european').valid).toBe(true);
+    expect(validateBetDefinition('first_four', [0, 1, 2, 3], 'american').valid).toBe(false);
 
     expect(validateBetDefinition('basket', [0, '00', 1, 2, 3], 'american').valid).toBe(true);
     expect(validateBetDefinition('basket', [0, '00', 1, 2, 3], 'european').valid).toBe(false);
