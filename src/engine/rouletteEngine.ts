@@ -71,11 +71,15 @@ export interface BetSettlementResult {
   netProfit: number; // payoutReturn - stake
 }
 
+/** How a bot bets. */
+export type BotStyle = 'casual' | 'cautious' | 'highRoller' | 'martingale' | 'hotNumbers';
+
 export interface Player {
   id: string;
   name: string;
   color: string;
   isBot: boolean;
+  botStyle?: BotStyle;
   balance: number;
   confirmed: boolean;
   lastRoundBets: Bet[];
@@ -87,6 +91,7 @@ export interface PlayerSetup {
   name: string;
   color: string;
   isBot: boolean;
+  botStyle?: BotStyle;
   balance?: number;
 }
 
@@ -912,6 +917,7 @@ export class RouletteGameEngine {
       name: p.name,
       color: p.color,
       isBot: p.isBot,
+      botStyle: p.botStyle,
       balance: p.balance,
       confirmed: false,
       lastRoundBets: [],
@@ -944,6 +950,7 @@ export class RouletteGameEngine {
       name: p.name,
       color: p.color,
       isBot: p.isBot,
+      botStyle: p.botStyle,
       balance: p.balance ?? balances.get(p.id) ?? STARTING_BALANCE,
       confirmed: false,
       lastRoundBets: [],

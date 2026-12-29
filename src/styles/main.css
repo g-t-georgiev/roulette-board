@@ -125,6 +125,7 @@ input {
 }
 
 .seat-card {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -136,6 +137,21 @@ input {
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease;
+}
+
+/* What a bot says after a win. It covers a bit of the table. */
+.seat-remark {
+  position: absolute;
+  left: 14px;
+  bottom: calc(100% + 6px);
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--text-primary);
+  color: #0f1c16;
+  font-size: 0.84rem;
+  font-weight: 700;
+  z-index: 1;
 }
 
 .seat-card.is-clickable {
@@ -636,6 +652,7 @@ button:disabled {
 
 /* Setup Dialog */
 .setup-dialog {
+  color-scheme: dark;
   margin: auto;
   width: min(560px, 94vw);
   background: #0f1c16;
@@ -737,7 +754,7 @@ button:disabled {
 
 .player-config-row {
   display: grid;
-  grid-template-columns: 14px 1fr 110px;
+  grid-template-columns: 14px 1fr 170px;
   align-items: center;
   gap: 10px;
 }
@@ -807,6 +824,14 @@ button:disabled {
   .seat-card {
     gap: 6px;
     padding: 4px 8px;
+  }
+  /* The seats are above the table here */
+  .seat-remark {
+    left: 0;
+    top: calc(100% + 4px);
+    bottom: auto;
+    padding: 3px 6px;
+    font-size: 0.7rem;
   }
   .seat-swatch {
     width: 8px;

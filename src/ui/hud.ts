@@ -1,5 +1,6 @@
 import { CHIP_DENOMINATIONS, type Player, type RouletteGameEngine } from '../engine/rouletteEngine';
 import { formatMoney } from '../format';
+import { BOT_STYLES, getBotRemark } from '../game/bots';
 import { type FeedbackTone } from '../game/roundController';
 import { createElement, getElement } from './dom';
 
@@ -132,7 +133,11 @@ export function createHud(
           'div',
           'seat-meta',
           createElement('span', 'seat-name', player.name),
-          createElement('span', 'seat-status', player.isBot ? `Bot, ${status}` : status)
+          createElement(
+            'span',
+            'seat-status',
+            player.isBot ? `${BOT_STYLES[player.botStyle ?? 'casual'].label}, ${status}` : status
+          )
         )
       ),
       createElement(
@@ -146,6 +151,8 @@ export function createHud(
         )
       )
     );
+    const remark = getBotRemark(engine, player);
+    if (remark) card.append(createElement('span', 'seat-remark', remark));
     card.classList.toggle('is-active', isActive);
     card.classList.toggle('is-confirmed', player.confirmed);
 

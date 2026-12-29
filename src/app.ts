@@ -15,7 +15,7 @@ import { formatMoney } from './format';
 import { createMatch, loadMatch, storeMatch } from './game/match';
 import { RoundController } from './game/roundController';
 import { describePocket } from './game/roundText';
-import { loadTable, saveTable } from './game/savedTable';
+import { loadTable, saveTable, type SavedTable } from './game/savedTable';
 import { loadSettings, storeSettings } from './game/settings';
 import { Statistics } from './game/statistics';
 import { getElement } from './ui/dom';
@@ -39,17 +39,18 @@ export interface MountedRouletteApp {
 
 function createEngine(rng?: (maxExclusive: number) => number): RouletteGameEngine {
   const saved = loadTable();
-  const players = saved?.players ?? [
+  const players: SavedTable['players'] = saved?.players ?? [
     { name: 'Player 1', isBot: false, balance: STARTING_BALANCE },
     { name: 'House Bot', isBot: true, balance: STARTING_BALANCE },
   ];
   const engine = new RouletteGameEngine({
     config: saved ?? undefined,
-    players: players.map(({ name, isBot, balance }, idx) => ({
+    players: players.map(({ name, isBot, botStyle, balance }, idx) => ({
       id: `p${idx + 1}`,
       name,
       color: PLAYER_COLORS[idx],
       isBot,
+      botStyle,
       balance,
     })),
     rng,

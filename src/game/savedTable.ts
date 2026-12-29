@@ -6,6 +6,7 @@ import {
   type WheelVariant,
   type ZeroRule,
 } from '../engine/rouletteEngine';
+import { isBotStyle } from './bots';
 import { isRecord, readStored, writeStored } from './storage';
 
 const STORAGE_KEY = 'roulette-board:table';
@@ -17,15 +18,20 @@ export interface SavedTable {
   luckyNumbers: boolean;
   tableMin: number;
   tableMax: number;
-  players: Array<Pick<PlayerSetup, 'name' | 'isBot'> & { balance: number }>;
+  players: Array<Pick<PlayerSetup, 'name' | 'isBot' | 'botStyle'> & { balance: number }>;
 }
 
 function parsePlayer(value: unknown): SavedTable['players'][number] | null {
   if (!isRecord(value)) return null;
-  const { name, isBot, balance } = value;
+  const { name, isBot, botStyle, balance } = value;
   if (typeof name !== 'string' || name === '' || typeof isBot !== 'boolean') return null;
   if (typeof balance !== 'number' || !Number.isFinite(balance) || balance < 0) return null;
-  return { name: name.slice(0, 20), isBot, balance };
+  return {
+    name: name.slice(0, 20),
+    isBot,
+    botStyle: isBotStyle(botStyle) ? botStyle : undefined,
+    balance,
+  };
 }
 
 function parseZeroRule({ zeroRule, laPartage }: Record<string, unknown>): ZeroRule {
@@ -74,9 +80,10 @@ export function saveTable(engine: RouletteGameEngine): void {
     luckyNumbers: config.luckyNumbers,
     tableMin: config.tableMin,
     tableMax: config.tableMax,
-    players: players.map(({ id, name, isBot, balance }) => ({
+    players: players.map(({ id, name, isBot, botStyle, balance }) => ({
       name,
       isBot,
+      botStyle,
       balance: balance + getWaitingStake(id),
     })),
   };
