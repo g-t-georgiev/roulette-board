@@ -1,7 +1,7 @@
 import { type MatchResult } from '../game/match';
 import { getElement } from './dom';
 
-/** Shows how a game with a goal ended. */
+/** Shows how a challenge or a tournament ended. */
 export function createMatchDialog(events: {
   opened: () => void;
   playAgain: () => void;

@@ -61,3 +61,28 @@ describe('challenges', () => {
     expect(match.getResult(engine)).toBeNull();
   });
 });
+
+describe('tournament', () => {
+  const TOURNAMENT = { id: 'test', spins: 2, goal: null };
+
+  it('is won by the highest balance after the last spin, also by a bot', () => {
+    const match = new Match(TOURNAMENT);
+    const engine = createTable([900, 9000, 50], [false, true, true]);
+    match.countSpin();
+    expect(match.describe()).toBe('Spin 2 of 2');
+    expect(match.getResult(engine)).toBeNull();
+    match.countSpin();
+    expect(match.getResult(engine)).toEqual({
+      title: 'Player 2 Wins',
+      text: 'Player 2 $9,000, Player 1 $900, Player 3 $50',
+    });
+  });
+
+  it('ends when every human is out, and can end in a draw', () => {
+    const match = new Match(TOURNAMENT);
+    match.countSpin();
+    expect(match.getResult(createTable([0, 500], [false, true]))?.title).toBe('Player 2 Wins');
+    match.countSpin();
+    expect(match.getResult(createTable([700, 700]))?.title).toBe('Shared First Place');
+  });
+});

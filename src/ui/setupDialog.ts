@@ -95,7 +95,9 @@ export function createSetupDialog(
       const option = createElement(
         'option',
         '',
-        `Challenge: ${formatMoney(goal)} in ${spins} spins`
+        goal === null
+          ? `Tournament: Highest balance after ${spins} spins`
+          : `Challenge: ${formatMoney(goal)} in ${spins} spins`
       );
       option.value = id;
       return option;
@@ -131,7 +133,6 @@ export function createSetupDialog(
     });
     syncMatch();
     syncVariant();
-    syncSeats();
     dialog.showModal();
     events.opened();
   }
@@ -145,6 +146,13 @@ export function createSetupDialog(
 
   function syncMatch(): void {
     matchHint.hidden = matchSelect.value === '';
+    // A tournament needs someone to play against
+    const isTournament = MATCHES.some(({ id, goal }) => id === matchSelect.value && goal === null);
+    if (isTournament && seatCount === 1) seatCount = PLAYER_COLORS.length;
+    seatCountButtons.forEach((btn) => {
+      btn.disabled = isTournament && btn.dataset.count === '1';
+    });
+    syncSeats();
   }
 
   function syncVariant(): void {

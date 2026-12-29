@@ -29,11 +29,11 @@ Workflow:
 ## Architecture
 
 - `src/engine/`: rules, bets, turns, and settlement. Keep it free of DOM and UI dependencies.
-- `src/canvas/`: table drawing, wheel and ball animation, and bet hotspot geometry.
+- `src/canvas/`: table drawing, chip stacks, the rake and payouts after a round, wheel and ball animation, and bet hotspot geometry.
 - `src/wheel/`: physics of the ball and the wheel head. The engine draws the number first, then a throw that lands on it is searched for.
 - `src/audio/`: synthesized sound effects.
-- `src/game/`: round flow with its timers, bots, result texts, and the saved table. It reports to the screen through callbacks and never touches the DOM.
-- `src/ui/`: the HUD around the table and the setup dialog. The markup is in `index.html`.
+- `src/game/`: round flow with its timers, bots, challenges and the tournament, result texts, statistics, settings, and saved tables and bets. It reports to the screen through callbacks and never touches the DOM.
+- `src/ui/`: the HUD around the table, the racetrack, and the dialogs. The markup is in `index.html`.
 - `src/app.ts`: connects all of the above.
 - `src/integration/`, `src/e2e/`: tests of the mounted app. Unit, golden, and regression tests sit next to the code they cover.
 - `scripts/`: builds the GitHub Pages site with one build per branch.

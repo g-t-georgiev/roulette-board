@@ -78,6 +78,17 @@ description: Complete specification for Roulette including table architecture, v
   - Once all players confirm, the Croupier initiates the spin.
 - **Mode B: Simultaneous Open Table:** All players place bets concurrently before a countdown timer reaches `0`.
 
+### Challenges & Tournament
+
+- Everyone starts with `$1,000`. A spin counts when its bets are paid.
+- **Challenge:** Reach a balance within a number of spins. Bots do not count when a human plays.
+- **Tournament:** The highest balance after `15` spins wins, bots included.
+- Both end early when no human has a balance of `tableMin` or a bet in prison.
+
+### Bots
+
+Bots differ only in how they pick bets and stakes. They see past rounds and never the next number.
+
 ### Round State Machine
 
 1. `BETTING_OPEN`: Croupier announces _"Place your bets"_. Felt hotspots active; players place chips within `[tableMin, tableMax]`.
